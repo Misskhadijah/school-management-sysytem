@@ -1,23 +1,43 @@
 {
-  "name": "school-management-system",
+  "name": "school-management-sysytem",
   "version": "1.0.0",
-  "description": "Full-stack School Management System using HTML, CSS, JavaScript, Node.js, Express and MySQL",
+  "description": "EduManage for Hanti Wadaag Primary and Secondary School",
+  "private": true,
   "main": "backend/server.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "start": "node backend/server.js",
-    "dev": "nodemon backend/server.js",
-    "seed:admin": "node backend/scripts/create-admin.js"
+    "dev": "node --watch backend/server.js",
+    "db:migrate": "node backend/scripts/migrate.js",
+    "admin:create": "node backend/scripts/create-admin.js",
+    "check": "node scripts/check.js",
+    "test": "node --test tests/*.test.js",
+    "test:integration": "node --test tests/integration/*.test.js"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Misskhadijah/school-management-sysytem.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Misskhadijah/school-management-sysytem/issues"
+  },
+  "homepage": "https://github.com/Misskhadijah/school-management-sysytem#readme",
   "dependencies": {
-    "bcryptjs": "^2.4.3",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.21.2",
-    "helmet": "^8.0.0",
-    "jsonwebtoken": "^9.0.2",
-    "mysql2": "^3.11.5"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.7"
+    "bcryptjs": "^3.0.3",
+    "chart.js": "^4.6.3",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "lucide": "^1.94.0",
+    "multer": "^2.5.0",
+    "mysql2": "^3.27.0",
+    "sharp": "^0.35.6"
   }
 }

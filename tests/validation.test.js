@@ -1,0 +1,9 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),v=require('../backend/lib/validation');
+const bad=fn=>assert.throws(fn,e=>e instanceof v.HttpError&&e.status===400);
+test('money preserves cents and rejects invalid or excessive precision',()=>{assert.equal(v.decimalMoney('0.29'),29);assert.equal(v.decimalMoney('999999999.99'),99999999999);for(const value of ['-1','1.001','1e2','1000000000','',null,Infinity])bad(()=>v.decimalMoney(value));});
+test('date validation handles calendar and leap-year boundaries',()=>{assert.equal(v.date('2000-02-29'),'2000-02-29');for(const value of ['1900-02-29','2100-02-29','2024-04-31','2024-13-01','2201-01-01'])bad(()=>v.date(value));});
+test('record IDs reject SQL fragments and implicit coercions',()=>{assert.equal(v.integer('42','ID'),42);for(const value of ['1 OR 1=1','1; DROP TABLE students','1e2','1.0',true,['1'],0])bad(()=>v.integer(value,'ID'));});
+test('CSV neutralizes formula injection and escapes quotes',()=>{assert.equal(v.escapeCsv('Ali, "A"'),'"Ali, ""A"""');for(const value of ['=1+1','+SUM(A1:A2)','-1+2','@SUM(A1:A2)',' \t=1','\uFEFF=1'])assert.equal(v.escapeCsv(value),`"'${value}"`);});
+test('grades use exact boundaries without rounding up',()=>{const a={min_percentage:90,max_percentage:100,label:'A'},b={min_percentage:80,max_percentage:90,label:'B'};assert.equal(v.grade(90,[b,a]),a);assert.equal(v.grade(89.999999,[b,a]),b);assert.equal(v.grade(79,[b,a]),null);bad(()=>v.grade(NaN,[a,b]));});
+test('password byte limits and pagination bounds are enforced',()=>{assert.deepEqual(v.paginate({page:'3',pageSize:'25'}),{page:3,pageSize:25,offset:50});bad(()=>v.paginate({pageSize:101}));assert.equal(v.password('longpassword123'),'longpassword123');bad(()=>v.password('é'.repeat(36)+'1'));bad(()=>v.password('abcdefghijkl'));});
