@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="School Management System" />
+    <title>School Management System</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <section id="loginView" class="login-screen">
+      <div class="login-card">
+        <div class="brand-mark">SMS</div>
+        <p class="eyebrow">SCHOOL MANAGEMENT SYSTEM</p>
+        <h1>Welcome back</h1>
+        <p class="muted">Sign in to manage your school.</p>
+        <form id="loginForm">
+          <label for="username">Username</label>
+          <input
+            id="username"
+            name="username"
+            autocomplete="username"
+            required
+            placeholder="Enter username"
+          />
+          <label for="password">Password</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+            placeholder="Enter password"
+          />
+          <button class="btn primary full" type="submit">Sign in</button>
+          <p id="loginMessage" class="form-message" aria-live="polite"></p>
+        </form>
+        <p class="login-foot">Secure school administration portal</p>
+      </div>
+    </section>
+
+    <div id="appView" class="app-shell hidden">
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+          <div class="brand-mark small">SMS</div>
+          <div>
+            <strong>School Portal</strong><span>Management System</span>
+          </div>
+        </div>
+        <div class="nav-label">MAIN MENU</div>
+        <nav id="navigation">
+          <button class="nav-link active" data-page="dashboard">
+            <span>▦</span> Dashboard
+          </button>
+          <button class="nav-link" data-page="students">
+            <span>♙</span> Students
+          </button>
+          <button class="nav-link" data-page="teachers">
+            <span>♧</span> Teachers
+          </button>
+          <button class="nav-link" data-page="classes">
+            <span>▤</span> Classes
+          </button>
+          <button class="nav-link" data-page="subjects">
+            <span>▧</span> Subjects
+          </button>
+          <button class="nav-link" data-page="attendance">
+            <span>✓</span> Attendance
+          </button>
+          <button class="nav-link" data-page="exams">
+            <span>✎</span> Exams
+          </button>
+          <button class="nav-link" data-page="results">
+            <span>★</span> Results
+          </button>
+          <button class="nav-link" data-page="fees"><span>$</span> Fees</button>
+          <button class="nav-link" data-page="payments">
+            <span>⇄</span> Payments
+          </button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="user-mini">
+            <div class="avatar" id="userAvatar">A</div>
+            <div>
+              <strong id="userName">Administrator</strong
+              ><span id="userRole">Admin</span>
+            </div>
+          </div>
+          <button id="logoutBtn" class="logout-btn">↪ Sign out</button>
+        </div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <button id="menuToggle" class="icon-btn" aria-label="Toggle menu">
+            ☰
+          </button>
+          <div>
+            <span class="topbar-kicker">ADMINISTRATION</span
+            ><strong id="pageHeading">Dashboard</strong>
+          </div>
+          <div class="topbar-right">
+            <span class="status-dot"></span><span>System online</span
+            ><span class="top-date" id="todayDate"></span>
+          </div>
+        </header>
+        <section class="content" id="pageContent"></section>
+        <footer class="footer">
+          School Management System <span>•</span> University Project
+        </footer>
+      </main>
+    </div>
+
+    <div id="modal" class="modal hidden">
+      <div class="modal-backdrop" data-close="true"></div>
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <p class="eyebrow">RECORD DETAILS</p>
+            <h2 id="modalTitle">Add record</h2>
+          </div>
+          <button class="icon-btn" id="modalClose" aria-label="Close">×</button>
+        </div>
+        <form id="recordForm">
+          <div id="formFields" class="form-grid"></div>
+          <div class="modal-actions">
+            <button type="button" class="btn secondary" id="cancelBtn">
+              Cancel</button
+            ><button type="submit" class="btn primary">Save record</button>
+          </div>
+          <p id="formMessage" class="form-message"></p>
+        </form>
+      </div>
+    </div>
+    <div id="toast" class="toast" role="status"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
