@@ -3,136 +3,95 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="School Management System" />
-    <title>School Management System</title>
-    <link rel="stylesheet" href="style.css" />
+    <meta name="theme-color" content="#071B3A" />
+    <meta name="description" content="Hanti-Wadaag Primary and Secondary School administration portal" />
+    <title>Hanti-Wadaag School | Administration</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="style.css?v=dashboard-fix-20261218-6" />
   </head>
   <body>
+    <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1z"/></symbol>
+      <symbol id="i-students" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M16 4.5a4 4 0 0 1 0 7.5M18 14a5 5 0 0 1 4 5v2"/></symbol>
+      <symbol id="i-teachers" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2M8 14l4 3 4-3"/></symbol>
+      <symbol id="i-classes" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/><circle cx="12" cy="12" r="10"/></symbol>
+      <symbol id="i-exams" viewBox="0 0 24 24"><path d="M7 3h8l5 5v13H7zM15 3v5h5M10 13h7M10 17h7"/><path d="M4 6v15"/></symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 9h18M16 15h2M7 5V3h11v2"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M8 15l4-4 3 3 6-7"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.4.8l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.4-.8l-1.7.7-1.4-2.4 1.4-1.1a8 8 0 0 1 0-1.7l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.4-.8l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.4.8l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1 0 1.6z" transform="translate(-1 -1)"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7.3"/><path d="m16.2 16.2 4.3 4.3"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+      <symbol id="i-dollar" viewBox="0 0 24 24"><path d="M12 2v20m5-16H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5zM4 4.5v17M8 6h8M8 10h8"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    </svg>
+
     <section id="loginView" class="login-screen">
-      <div class="login-card">
-        <div class="brand-mark">SMS</div>
-        <p class="eyebrow">SCHOOL MANAGEMENT SYSTEM</p>
-        <h1>Welcome back</h1>
-        <p class="muted">Sign in to manage your school.</p>
+      <div class="login-showcase">
+        <div class="showcase-image"></div>
+        <div class="showcase-overlay"></div>
+        <div class="showcase-brand"><span class="school-mark">HW</span><span><strong>Hanti-Wadaag</strong><small>Primary &amp; Secondary School</small></span></div>
+        <div class="showcase-copy"><span class="showcase-kicker">LEARN · LEAD · SUCCEED</span><h1>Building a brighter<br />future together.</h1><p>A place where every learner is known, supported and inspired to reach their full potential.</p></div>
+        <div class="showcase-footer"><span>Hanti-Wadaag School Administration</span><span>© <span id="loginYear"></span></span></div>
+      </div>
+      <div class="login-side"><div class="login-card">
+        <div class="mobile-school-brand"><span class="school-mark">HW</span><strong>Hanti-Wadaag</strong></div>
+        <span class="eyebrow">ADMINISTRATION PORTAL</span><h2>Welcome back</h2><p class="login-subtitle">Sign in to continue to your school workspace.</p>
         <form id="loginForm">
-          <label for="username">Username</label>
-          <input
-            id="username"
-            name="username"
-            autocomplete="username"
-            required
-            placeholder="Enter username"
-          />
-          <label for="password">Password</label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            required
-            placeholder="Enter password"
-          />
-          <button class="btn primary full" type="submit">Sign in</button>
+          <label for="username">Username</label><div class="input-wrap"><input id="username" name="username" autocomplete="username" required placeholder="Enter your username" /></div>
+          <label for="password">Password</label><div class="input-wrap password-wrap"><input id="password" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password" /><button type="button" id="passwordToggle" class="password-toggle" aria-label="Show password">Show</button></div>
+          <div class="login-options"><label class="remember-option"><input id="rememberMe" type="checkbox" checked /><span>Remember me</span></label><span class="secure-note">Secure sign-in</span></div>
+          <button class="btn primary full login-submit" type="submit"><span>Sign in to dashboard</span><svg class="icon"><use href="#i-arrow" /></svg></button>
           <p id="loginMessage" class="form-message" aria-live="polite"></p>
         </form>
-        <p class="login-foot">Secure school administration portal</p>
-      </div>
+        <p class="login-help">Need access? Contact your school administrator.</p>
+      </div><div class="login-side-footer">Hanti-Wadaag Primary and Secondary School</div></div>
     </section>
 
     <div id="appView" class="app-shell hidden">
       <aside class="sidebar" id="sidebar">
-        <div class="sidebar-brand">
-          <div class="brand-mark small">SMS</div>
-          <div>
-            <strong>School Portal</strong><span>Management System</span>
-          </div>
-        </div>
-        <div class="nav-label">MAIN MENU</div>
-        <nav id="navigation">
-          <button class="nav-link active" data-page="dashboard">
-            <span>▦</span> Dashboard
-          </button>
-          <button class="nav-link" data-page="students">
-            <span>♙</span> Students
-          </button>
-          <button class="nav-link" data-page="teachers">
-            <span>♧</span> Teachers
-          </button>
-          <button class="nav-link" data-page="classes">
-            <span>▤</span> Classes
-          </button>
-          <button class="nav-link" data-page="subjects">
-            <span>▧</span> Subjects
-          </button>
-          <button class="nav-link" data-page="attendance">
-            <span>✓</span> Attendance
-          </button>
-          <button class="nav-link" data-page="exams">
-            <span>✎</span> Exams
-          </button>
-          <button class="nav-link" data-page="results">
-            <span>★</span> Results
-          </button>
-          <button class="nav-link" data-page="fees"><span>$</span> Fees</button>
-          <button class="nav-link" data-page="payments">
-            <span>⇄</span> Payments
-          </button>
+        <div class="sidebar-brand"><span class="school-mark">HW</span><span><strong>Hanti-Wadaag</strong><small>Primary &amp; Secondary</small></span></div>
+        <div class="nav-label">WORKSPACE</div>
+        <nav id="navigation" aria-label="Main navigation">
+          <button class="nav-link active" data-page="dashboard"><svg class="icon"><use href="#i-home" /></svg><span>Dashboard</span></button>
+          <div class="nav-label nav-section">SCHOOL MANAGEMENT</div>
+          <button class="nav-link" data-page="students"><svg class="icon"><use href="#i-students" /></svg><span>Students</span></button>
+          <button class="nav-link" data-page="teachers"><svg class="icon"><use href="#i-teachers" /></svg><span>Teachers</span></button>
+          <button class="nav-link" data-page="classes"><svg class="icon"><use href="#i-classes" /></svg><span>Classes &amp; Subjects</span></button>
+          <button class="nav-link" data-page="attendance"><svg class="icon"><use href="#i-check" /></svg><span>Attendance</span></button>
+          <button class="nav-link" data-page="exams"><svg class="icon"><use href="#i-exams" /></svg><span>Exams &amp; Results</span></button>
+          <button class="nav-link" data-page="fees"><svg class="icon"><use href="#i-wallet" /></svg><span>Fees &amp; Payments</span></button>
+          <div class="nav-label nav-section">INSIGHTS &amp; ACCOUNT</div>
+          <button class="nav-link" data-page="reports"><svg class="icon"><use href="#i-chart" /></svg><span>Reports</span></button>
+          <button class="nav-link" data-page="settings"><svg class="icon"><use href="#i-settings" /></svg><span>Settings</span></button>
+          <button class="nav-link" data-page="profile"><svg class="icon"><use href="#i-teachers" /></svg><span>My profile</span></button>
         </nav>
-        <div class="sidebar-bottom">
-          <div class="user-mini">
-            <div class="avatar" id="userAvatar">A</div>
-            <div>
-              <strong id="userName">Administrator</strong
-              ><span id="userRole">Admin</span>
-            </div>
-          </div>
-          <button id="logoutBtn" class="logout-btn">↪ Sign out</button>
-        </div>
+        <div class="sidebar-bottom"><div class="user-mini"><div class="avatar" id="userAvatar">A</div><div class="user-mini-info"><strong id="userName">Administrator</strong><span id="userRole">Administrator</span></div><span class="online-dot"></span></div><button id="logoutBtn" class="logout-btn"><svg class="icon"><use href="#i-logout" /></svg><span>Sign out</span></button></div>
       </aside>
-
+      <div id="sidebarScrim" class="sidebar-scrim"></div>
       <main class="main-area">
         <header class="topbar">
-          <button id="menuToggle" class="icon-btn" aria-label="Toggle menu">
-            ☰
-          </button>
-          <div>
-            <span class="topbar-kicker">ADMINISTRATION</span
-            ><strong id="pageHeading">Dashboard</strong>
-          </div>
-          <div class="topbar-right">
-            <span class="status-dot"></span><span>System online</span
-            ><span class="top-date" id="todayDate"></span>
+          <h1 id="pageHeading" class="topbar-heading">Dashboard</h1>
+          <button id="menuToggle" class="icon-btn menu-toggle" aria-label="Toggle menu">☰</button>
+          <form id="globalSearch" class="global-search" role="search"><svg class="icon"><use href="#i-search" /></svg><input id="globalSearchInput" type="search" placeholder="Search students, teachers..." aria-label="Search records" /><kbd>Enter</kbd><div id="globalSearchResults" class="global-search-results hidden"></div></form>
+          <div class="topbar-right"><span class="system-status"><i></i>System online</span><span class="top-date" id="todayDate"></span>
+            <div class="notification-wrap"><button class="notification-button" id="notificationsToggle" aria-label="Notifications"><svg class="icon"><use href="#i-bell" /></svg><span class="notification-count hidden" id="notificationCount">0</span></button><div class="notifications-panel hidden" id="notificationsPanel"><div class="notifications-head"><strong>Notifications</strong><span id="notificationCaption">Recent updates</span></div><div id="notificationItems" class="notification-items"></div></div></div>
+            <button class="profile-shortcut" id="profileShortcut" aria-label="Open profile"><span class="top-avatar" id="topAvatar">A</span><span class="top-profile-copy"><strong id="topUserName">Administrator</strong><small id="topUserRole">Administrator</small></span><span class="profile-chevron">⌄</span></button>
           </div>
         </header>
-        <section class="content" id="pageContent"></section>
-        <footer class="footer">
-          School Management System <span>•</span> University Project
-        </footer>
+        <section class="content" id="pageContent" aria-live="polite"></section>
+        <footer class="footer">Hanti-Wadaag Primary and Secondary School <span>·</span> School Management System</footer>
       </main>
     </div>
-
-    <div id="modal" class="modal hidden">
-      <div class="modal-backdrop" data-close="true"></div>
-      <div class="modal-card">
-        <div class="modal-head">
-          <div>
-            <p class="eyebrow">RECORD DETAILS</p>
-            <h2 id="modalTitle">Add record</h2>
-          </div>
-          <button class="icon-btn" id="modalClose" aria-label="Close">×</button>
-        </div>
-        <form id="recordForm">
-          <div id="formFields" class="form-grid"></div>
-          <div class="modal-actions">
-            <button type="button" class="btn secondary" id="cancelBtn">
-              Cancel</button
-            ><button type="submit" class="btn primary">Save record</button>
-          </div>
-          <p id="formMessage" class="form-message"></p>
-        </form>
-      </div>
-    </div>
-    <div id="toast" class="toast" role="status"></div>
-    <script src="app.js"></script>
+    <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button class="modal-backdrop" data-close="true" aria-label="Close dialog"></button><div class="modal-card"><div class="modal-head"><div><p class="eyebrow">RECORD DETAILS</p><h2 id="modalTitle">Add record</h2></div><button class="icon-btn" id="modalClose" aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></div><form id="recordForm"><div id="formFields" class="form-grid"></div><div class="modal-actions"><button type="button" class="btn secondary" id="cancelBtn">Cancel</button><button type="submit" class="btn primary">Save record <svg class="icon"><use href="#i-arrow" /></svg></button></div><p id="formMessage" class="form-message" aria-live="polite"></p></form></div></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="app.js?v=finance-gender-fix-20261218-2"></script>
   </body>
 </html>
