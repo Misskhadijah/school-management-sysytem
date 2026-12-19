@@ -37,6 +37,14 @@ app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
 const uploadDirectory = path.join(__dirname, "..", "uploads");
 app.use("/uploads", express.static(uploadDirectory, { fallthrough: false }));
+app.use((req, res, next) => {
+  if (req.path === "/" || req.path.endsWith(".html")) {
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  } else if (/\.(css|js|jpg|jpeg|png|webp)$/i.test(req.path)) {
+    res.set("Cache-Control", "no-cache, max-age=0, must-revalidate");
+  }
+  next();
+});
 app.use(express.static(path.join(__dirname, "..", "frontend")));
 
 const MODULES = {
