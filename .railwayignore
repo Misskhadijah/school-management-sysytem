@@ -1,0 +1,8 @@
+.env
+.env.*
+.git/
+.railway/
+node_modules/
+backups/
+.vscode/
+uploads/

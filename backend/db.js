@@ -3,6 +3,12 @@ require("dotenv").config();
 
 const host = process.env.DB_HOST || "localhost";
 const localHosts = new Set(["localhost", "127.0.0.1", "::1"]);
+const normalizedHost = host.toLowerCase();
+const isLocalHost = localHosts.has(normalizedHost);
+const isRailwayPrivateHost = normalizedHost.endsWith(".railway.internal");
+const allowPublicKeyRetrieval = isLocalHost || (
+  isRailwayPrivateHost && process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === "true"
+);
 
 const pool = mysql.createPool({
   host,
@@ -14,9 +20,10 @@ const pool = mysql.createPool({
   connectionLimit: 10,
   queueLimit: 0,
   decimalNumbers: true,
-  // Permit MySQL 8 RSA key retrieval only for loopback development databases.
-  // Remote databases should use TLS or a trusted server public key instead.
-  allowPublicKeyRetrieval: localHosts.has(host.toLowerCase()),
+  // Permit RSA key retrieval for loopback development or when explicitly
+  // enabled for a Railway private-network MySQL hostname. Never enable it for
+  // arbitrary remote hosts; those should use TLS or a trusted server key.
+  allowPublicKeyRetrieval,
 });
 
 module.exports = pool;
