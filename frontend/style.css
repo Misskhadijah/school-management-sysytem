@@ -831,3 +831,39 @@ tbody tr:hover { background: #f5fbf5; }
   .login-card form, .input-wrap, .input-wrap input { width: 100%; min-width: 0; max-width: 100%; }
   .login-side-footer { right: 12px; left: 12px; text-align: center; }
 }
+
+.admin-management-grid { display: grid; gap: 16px; }
+.admin-form-panel, .admin-directory-panel, .admin-activity-panel { overflow: hidden; border: 1px solid #e4ece5; border-radius: 16px; box-shadow: 0 7px 20px rgba(19,56,35,.05); }
+.admin-form-panel > .panel-head, .admin-directory-panel > .panel-head, .admin-activity-panel > .panel-head { padding: 18px 20px 10px; }
+.admin-form-panel > .panel-head h2, .admin-directory-panel > .panel-head h2, .admin-activity-panel > .panel-head h2 { margin: 0 0 5px; color: #17452b; font: 700 16px Manrope, sans-serif; }
+.admin-form-panel > .panel-head p, .admin-directory-panel > .panel-head p, .admin-activity-panel > .panel-head p { margin: 0; color: #76877b; font-size: 12px; }
+.admin-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 12px 20px 20px; }
+.admin-form-grid > label { color: #31503b; font-size: 12px; font-weight: 700; }
+.admin-form-grid input:not([type="checkbox"]), .admin-form-grid select { display: block; width: 100%; min-height: 42px; margin-top: 6px; padding: 9px 11px; border: 1px solid #dfe8e1; border-radius: 10px; color: #213d2c; background: #fff; font: inherit; font-size: 13px; }
+.admin-form-grid input:focus, .admin-form-grid select:focus { border-color: #31864c; outline: 3px solid rgba(49,134,76,.12); }
+.admin-form-grid .full-width, .admin-management-grid > .full-width { grid-column: 1 / -1; }
+.permission-editor { padding-top: 6px; border-top: 1px solid #edf1ed; }
+.permission-editor h3, .admin-reset-form h3 { margin: 9px 0; color: #31503b; font: 700 13px Manrope, sans-serif; }
+.permission-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.permission-group { min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid #e8eee8; border-radius: 10px; }
+.permission-group legend { padding: 0 4px; color: #31503b; font-size: 11px; font-weight: 700; }
+.permission-group > div { display: flex; flex-wrap: wrap; gap: 8px 13px; }
+.permission-group label { display: inline-flex; align-items: center; gap: 5px; color: #687b6d; font-size: 11px; }
+.permission-group input { accent-color: #16883d; }
+.admin-filters { display: flex; gap: 9px; padding: 4px 18px 14px; }
+.admin-filters .search-control { flex: 1; }
+.admin-account-username { display: block; margin-top: 3px; color: #869588; font-size: 10px; }
+.role-badge { display: inline-flex; padding: 5px 9px; border-radius: 20px; color: #155e9b; background: #e8f2ff; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.role-badge.super_admin { color: #7a5a08; background: #fff4c6; }
+.role-badge.assistant_admin { color: #5d4c9a; background: #f0edff; }
+.role-badge.admin { color: #126d3a; background: #e5f5e7; }
+.admin-reset-form { margin: 0 20px 18px; padding: 16px 0 0; border-top: 1px solid #edf1ed; }
+.admin-reset-form h3 { margin-top: 0; }
+.admin-management-grid .table-wrap { max-width: 100%; }
+.admin-activity-panel td:last-child { max-width: 300px; overflow-wrap: anywhere; white-space: normal; }
+@media screen and (max-width: 700px) {
+  .admin-form-grid, .permission-grid { grid-template-columns: 1fr; }
+  .admin-filters { flex-wrap: wrap; }
+  .admin-filters .search-control { min-width: 100%; }
+  .admin-filters .filter-control { width: 100%; }
+}

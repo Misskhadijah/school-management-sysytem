@@ -5,10 +5,10 @@ const pool = require("../db");
 async function provisionAdmin() {
   try {
     const [[activeAdmin]] = await pool.query(
-      "SELECT id FROM users WHERE role='admin' AND is_active=1 LIMIT 1",
+      "SELECT id FROM users WHERE role='super_admin' LIMIT 1",
     );
     if (activeAdmin) {
-      console.log("An active administrator already exists. It was left unchanged.");
+      console.log("A Super Admin account already exists. It was left unchanged.");
       return;
     }
 
@@ -30,7 +30,7 @@ async function provisionAdmin() {
     const passwordHash = await bcrypt.hash(password, 12);
     await pool.execute(
       `INSERT INTO users (full_name, username, password_hash, role, is_active)
-       VALUES (?, ?, ?, 'admin', 1)`,
+       VALUES (?, ?, ?, 'super_admin', 1)`,
       [fullName, username, passwordHash],
     );
     console.log(`Administrator account created for username: ${username}. Password was not logged.`);

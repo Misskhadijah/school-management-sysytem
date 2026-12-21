@@ -8,9 +8,12 @@
     "dev": "nodemon backend/server.js",
     "seed:admin": "node backend/scripts/create-admin.js",
     "seed:demo": "node backend/scripts/seed-demo-data.js",
-    "migrate": "node backend/scripts/migrate-school.js",
+    "migrate": "node backend/scripts/migrate-school.js && node backend/scripts/migrate-admin-roles.js",
+    "migrate:admin-roles": "node backend/scripts/migrate-admin-roles.js",
+    "rollback:admin-roles": "node backend/scripts/rollback-admin-roles.js",
     "db:init": "node backend/scripts/setup-database.js",
     "setup:db": "npm run db:init && npm run migrate",
+    "test": "node --test",
     "seed:railway-admin": "node backend/scripts/provision-railway-admin.js",
     "deploy:railway": "npm run setup:db && npm run seed:railway-admin && node backend/server.js"
   },

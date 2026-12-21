@@ -7,9 +7,29 @@ CREATE TABLE IF NOT EXISTS users (
   full_name VARCHAR(120) NOT NULL,
   username VARCHAR(60) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
-  role ENUM('admin','teacher','accountant') NOT NULL DEFAULT 'admin',
+  role ENUM('super_admin','admin','assistant_admin','teacher','accountant') NOT NULL DEFAULT 'teacher',
   is_active TINYINT(1) NOT NULL DEFAULT 1,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  email VARCHAR(120) NULL,
+  permissions JSON NULL,
+  auth_version INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_users_email (email)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS admin_activity_logs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  actor_user_id INT NULL,
+  target_user_id INT NULL,
+  action VARCHAR(80) NOT NULL,
+  details TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_admin_activity_created (created_at),
+  KEY idx_admin_activity_actor (actor_user_id),
+  KEY idx_admin_activity_target (target_user_id),
+  CONSTRAINT fk_admin_activity_actor FOREIGN KEY (actor_user_id)
+    REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT fk_admin_activity_target FOREIGN KEY (target_user_id)
+    REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS teachers (

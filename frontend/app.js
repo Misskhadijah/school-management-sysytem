@@ -26,6 +26,7 @@ let currentUser = JSON.parse(
 );
 let currentPage = "dashboard";
 let currentFinanceTab = "fees";
+let adminPermissionDefaults = {};
 const financeModules = [
   "fees",
   "payments",
@@ -433,11 +434,51 @@ function showLogin() {
   $("#loginView").classList.remove("hidden");
   $("#appView").classList.add("hidden");
 }
+function roleTitle(role) {
+  return ({
+    super_admin: "Super Admin",
+    admin: "Admin",
+    assistant_admin: "Assistant Admin",
+    teacher: "Teacher",
+    accountant: "Accountant",
+  })[role] || "Administrator";
+}
+function canPage(page) {
+  const role = currentUser?.role;
+  if (page === "admin-management") return role === "super_admin";
+  if (role === "super_admin" || (role !== "admin" && role !== "assistant_admin")) {
+    return true;
+  }
+  const permissions = currentUser?.permissions || {};
+  const allowed = (module) => permissions[module]?.view === true;
+  if (page === "profile") return true;
+  if (page === "dashboard") return allowed("dashboard");
+  if (page === "classes") return allowed("classes") || allowed("subjects");
+  if (page === "exams") return allowed("exams") || allowed("results");
+  if (page === "admin-management" || page === "settings" || page === "fees") {
+    return false;
+  }
+  return allowed(page);
+}
+function canModuleRead(module) {
+  const role = currentUser?.role;
+  if (role === "super_admin" || (role !== "admin" && role !== "assistant_admin")) {
+    return true;
+  }
+  return currentUser?.permissions?.[module]?.view === true;
+}
+function canModuleAction(module, action) {
+  if (currentUser?.role === "super_admin") return true;
+  if (currentUser?.role !== "admin" && currentUser?.role !== "assistant_admin") {
+    return false;
+  }
+  return currentUser?.permissions?.[module]?.[action] === true;
+}
 function showApp() {
   $("#loginView").classList.add("hidden");
   $("#appView").classList.remove("hidden");
   const name = currentUser?.name || "Administrator",
-    role = currentUser?.role || "admin";
+    role = roleTitle(currentUser?.role || "admin");
   $("#userName").textContent = name;
   $("#userRole").textContent = role;
   $("#topUserName").textContent = name;
@@ -448,6 +489,9 @@ function showApp() {
     day: "numeric",
     month: "short",
     year: "numeric",
+  });
+  document.querySelectorAll("#navigation [data-page]").forEach((button) => {
+    button.classList.toggle("hidden", !canPage(button.dataset.page));
   });
   navigate("dashboard");
 }
@@ -534,6 +578,10 @@ $("#navigation").addEventListener("click", (event) => {
 });
 
 async function navigate(page) {
+  if (!canPage(page)) {
+    showToast("Your account does not have access to that section.");
+    return;
+  }
   currentPage = page;
   currentPageNumber = 1;
   document
@@ -550,6 +598,7 @@ async function navigate(page) {
     exams: "Exams & Results",
     fees: "Fees & Payments",
     reports: "Reports",
+    "admin-management": "Admin Management",
     settings: "Settings",
     profile: "Profile",
   };
@@ -557,6 +606,7 @@ async function navigate(page) {
   if (pageHeading) pageHeading.textContent = labels[page] || "Dashboard";
   if (page === "dashboard") return renderDashboard();
   if (page === "reports") return renderReports();
+  if (page === "admin-management") return renderAdminManagement();
   if (page === "settings") return renderSettings();
   if (page === "profile") return renderProfile();
   const module = {
@@ -593,7 +643,11 @@ async function searchAllRecords(query) {
     "results",
     "fees",
     "payments",
-  ];
+  ].filter((module) => {
+    if (currentUser?.role !== "admin" && currentUser?.role !== "assistant_admin") return true;
+    if (module === "fees" || module === "payments") return false;
+    return canModuleRead(module);
+  });
   try {
     const groups = await Promise.all(
       modules.map(async (module) => ({
@@ -797,15 +851,18 @@ async function renderDashboard() {
   const content = $("#pageContent");
   content.innerHTML = `<div class="loading-card">Loading your school overview…</div>`;
   try {
+    const isSuperAdmin = currentUser?.role === "super_admin";
+    const canViewFinance =
+      isSuperAdmin || !["admin", "assistant_admin"].includes(currentUser?.role);
     const [stats, students, teachers, classes, fees, payments, attendance] =
       await Promise.all([
         api("/dashboard"),
-        api("/students"),
-        api("/teachers"),
-        api("/classes"),
-        api("/fees"),
-        api("/payments"),
-        api("/attendance"),
+        canModuleRead("students") ? api("/students") : [],
+        canModuleRead("teachers") ? api("/teachers") : [],
+        canModuleRead("classes") ? api("/classes") : [],
+        canViewFinance ? api("/fees") : [],
+        canViewFinance ? api("/payments") : [],
+        canModuleRead("attendance") ? api("/attendance") : [],
       ]);
     const paid = Number(stats.feesCollected || 0),
       totalFees = fees.reduce((sum, row) => sum + Number(row.amount || 0), 0);
@@ -867,8 +924,8 @@ async function renderDashboard() {
     setNotifications(notifs);
     const icon = (name) => `<svg class="icon"><use href="#i-${name}" /></svg>`;
     const welcomeName =
-      currentUser?.role === "admin"
-        ? "Admin"
+      currentUser?.role === "super_admin"
+        ? "Super Admin"
         : (currentUser?.name || "Admin").split(" ")[0];
     const enrollment = classes
       .map((item) => ({
@@ -891,10 +948,41 @@ async function renderDashboard() {
     const presentPercent = markedToday
       ? Math.round((Number(attendanceToday.Present || 0) / markedToday) * 100)
       : 0;
-    content.innerHTML = `<section class="dashboard-hero"><div class="hero-copy"><p class="eyebrow">HANTI-WADAAG PRIMARY AND SECONDARY SCHOOL</p><h1>Welcome back, ${escapeHtml(welcomeName)}!</h1><p>Here is what is happening at your school today. Use your live school records to manage students, staff, classes and payments.</p></div><div class="hero-aside"><span>${new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</span><strong>${Number(stats.presentToday || 0)} present today</strong></div></section>
-      <div class="metrics-grid">${metricCard("Total students", stats.students, "Active students", "♙", "blue", `${studentPercent}% active`)}${metricCard("Total teachers", stats.teachers, "Active teaching staff", "♧", "violet", `${teacherPercent}% active`)}${metricCard("Total classes", stats.classes, "Class groups", "▦", "teal", `${classAssignedPercent}% assigned`)}${metricCard("Fees collected", money(paid), `${money(pending)} outstanding fee value`, `◉`, `orange`, `${feePercent}% of fee value`)}</div>
-      <div class="dashboard-grid"><article class="panel chart-panel"><div class="panel-head"><div><h2>Student enrollment</h2><p>Students currently registered in each class</p></div><button class="text-button" data-go="students">View students →</button></div>${enrollment.length ? barChart(enrollment) : emptyContent("Add classes and students to see enrollment")}</article>
-      <article class="panel chart-panel"><div class="panel-head"><div><h2>Fees collection overview</h2><p>Payments received in the last six months</p></div><button class="text-button" data-go="fees">View finance →</button></div>${payments.length ? areaChart(monthly) : emptyContent("No payment records yet")}<div class="chart-summary"><span>Total collected</span><strong>${money(paid)}</strong></div></article>
+    const metricCards = [
+      canModuleRead("students")
+        ? metricCard("Total students", stats.students, "Active students", "♙", "blue", `${studentPercent}% active`)
+        : "",
+      canModuleRead("teachers")
+        ? metricCard("Total teachers", stats.teachers, "Active teaching staff", "♧", "violet", `${teacherPercent}% active`)
+        : "",
+      canModuleRead("classes")
+        ? metricCard("Total classes", stats.classes, "Class groups", "▦", "teal", `${classAssignedPercent}% assigned`)
+        : "",
+      canViewFinance
+        ? metricCard("Fees collected", money(paid), `${money(pending)} outstanding fee value`, "◉", "orange", `${feePercent}% of fee value`)
+        : "",
+    ].join("");
+    const enrollmentPanel = canModuleRead("students") && canModuleRead("classes")
+      ? `<article class="panel chart-panel"><div class="panel-head"><div><h2>Student enrollment</h2><p>Students currently registered in each class</p></div><button class="text-button" data-go="students">View students →</button></div>${enrollment.length ? barChart(enrollment) : emptyContent("Add classes and students to see enrollment")}</article>`
+      : "";
+    const financePanel = canViewFinance
+      ? `<article class="panel chart-panel"><div class="panel-head"><div><h2>Fees collection overview</h2><p>Payments received in the last six months</p></div><button class="text-button" data-go="fees">View finance →</button></div>${payments.length ? areaChart(monthly) : emptyContent("No payment records yet")}<div class="chart-summary"><span>Total collected</span><strong>${money(paid)}</strong></div></article>`
+      : "";
+    const quickActions = [
+      canModuleAction("students", "create") ? `<button data-action="add-student"><i>+</i><span>Add student</span><b>→</b></button>` : "",
+      canModuleAction("teachers", "create") ? `<button data-action="add-teacher"><i>♧</i><span>Add teacher</span><b>→</b></button>` : "",
+      canModuleAction("classes", "create") ? `<button data-action="add-class"><i>▦</i><span>Add class</span><b>→</b></button>` : "",
+      canViewFinance ? `<button data-action="add-payment"><i>◉</i><span>Record payment</span><b>→</b></button>` : "",
+    ].join("");
+    const attendancePanel = canModuleRead("attendance")
+      ? `<article class="panel chart-panel attendance-overview-panel"><div class="panel-head"><div><h2>Attendance overview</h2><p>Today's saved attendance records</p></div><button class="text-button" data-go="attendance">Take attendance →</button></div>${markedToday ? `<div class="donut-layout"><div class="donut-chart" style="--score:${presentPercent}%"><div class="donut-center"><strong>${presentPercent}%</strong><span>Present</span></div></div><div class="chart-legend-list"><span class="legend-line"><i></i>Present<strong>${attendanceToday.Present || 0}</strong></span><span class="legend-line"><i></i>Absent<strong>${attendanceToday.Absent || 0}</strong></span><span class="legend-line"><i></i>Late<strong>${attendanceToday.Late || 0}</strong></span></div></div>` : emptyContent("No attendance records today")}</article>`
+      : "";
+    const upcomingPanel = canModuleRead("exams")
+      ? `<article class="panel upcoming-panel"><div class="panel-head"><div><h2>Upcoming exams</h2><p>Next scheduled examinations</p></div><button class="text-button" data-go="exams">View exams →</button></div><div class="upcoming-list">${stats.upcomingExams?.length ? stats.upcomingExams.map((exam) => `<div class="upcoming-item"><span class="exam-date-badge"><strong>${escapeHtml(new Date(exam.exam_date).getDate())}</strong><small>${escapeHtml(new Date(exam.exam_date).toLocaleDateString(undefined, { month: "short" }))}</small></span><span><strong>${escapeHtml(exam.name)}</strong><small>${escapeHtml(exam.class_name)} · ${escapeHtml(exam.subject_name)}</small></span></div>`).join("") : emptyContent("No upcoming exams scheduled")}</div></article>`
+      : "";
+    content.innerHTML = `<section class="dashboard-hero"><div class="hero-copy"><p class="eyebrow">HANTI-WADAAG PRIMARY AND SECONDARY SCHOOL</p><h1>Welcome back, ${escapeHtml(welcomeName)}!</h1><p>Here is what is happening at your school today. Manage the records available to your account.</p></div><div class="hero-aside"><span>${new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</span><strong>${Number(stats.presentToday || 0)} present today</strong></div></section>
+      <div class="metrics-grid">${metricCards}</div>
+      <div class="dashboard-grid">${enrollmentPanel}${financePanel}
       <article class="panel activity-panel"><div class="panel-head"><div><h2>Recent activities</h2><p>Latest changes from your records</p></div><span class="small-tag">LIVE DATA</span></div><div class="activity-list">${activities.length ? activities.map((item, index) => `<div class="activity-item"><span class="activity-rail"><i class="activity-dot dot-${index % 4}"></i></span><div class="activity-copy"><strong>${escapeHtml(item.type)}</strong><span>${escapeHtml(item.title)}</span></div><time>${escapeHtml(formatDate(item.date))}</time></div>`).join("") : emptyContent("No recent activity yet")}</div></article>
       <article class="panel student-panel"><div class="panel-head"><div><h2>Recently added students</h2><p>Latest student registrations</p></div><button class="text-button" data-go="students">View all →</button></div><div class="table-wrap"><table><thead><tr><th>Student</th><th>Admission no.</th><th>Class</th><th>Gender</th><th>Status</th></tr></thead><tbody>${
         students.length
@@ -908,9 +996,9 @@ async function renderDashboard() {
           : emptyRow(5, "No students registered yet")
       }</tbody></table></div></article>
       <article class="panel calendar-panel"><div class="panel-head"><div><h2>School calendar</h2><p>${new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" })}</p></div><span class="calendar-month">${new Date().toLocaleDateString(undefined, { month: "short" })}</span></div><div class="calendar-day-head">${["S", "M", "T", "W", "T", "F", "S"].map((day) => `<span>${day}</span>`).join("")}</div><div class="calendar-days">${calendarDays()}</div><div class="calendar-note"><span class="calendar-dot"></span> Attendance records today <strong>${stats.presentToday || 0}</strong></div></article>
-      <article class="panel quick-panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common administration tasks</p></div></div><div class="quick-actions"><button data-action="add-student"><i>+</i><span>Add student</span><b>→</b></button><button data-action="add-teacher"><i>♧</i><span>Add teacher</span><b>→</b></button><button data-action="add-class"><i>▦</i><span>Add class</span><b>→</b></button><button data-action="add-payment"><i>◉</i><span>Record payment</span><b>→</b></button></div></article>
-      <article class="panel chart-panel attendance-overview-panel"><div class="panel-head"><div><h2>Attendance overview</h2><p>Today's saved attendance records</p></div><button class="text-button" data-go="attendance">Take attendance →</button></div>${markedToday ? `<div class="donut-layout"><div class="donut-chart" style="--score:${presentPercent}%"><div class="donut-center"><strong>${presentPercent}%</strong><span>Present</span></div></div><div class="chart-legend-list"><span class="legend-line"><i></i>Present<strong>${attendanceToday.Present || 0}</strong></span><span class="legend-line"><i></i>Absent<strong>${attendanceToday.Absent || 0}</strong></span><span class="legend-line"><i></i>Late<strong>${attendanceToday.Late || 0}</strong></span></div></div>` : emptyContent("No attendance records today")}</article>
-      <article class="panel upcoming-panel"><div class="panel-head"><div><h2>Upcoming exams</h2><p>Next scheduled examinations</p></div><button class="text-button" data-go="exams">View exams →</button></div><div class="upcoming-list">${stats.upcomingExams?.length ? stats.upcomingExams.map((exam) => `<div class="upcoming-item"><span class="exam-date-badge"><strong>${escapeHtml(new Date(exam.exam_date).getDate())}</strong><small>${escapeHtml(new Date(exam.exam_date).toLocaleDateString(undefined, { month: "short" }))}</small></span><span><strong>${escapeHtml(exam.name)}</strong><small>${escapeHtml(exam.class_name)} · ${escapeHtml(exam.subject_name)}</small></span></div>`).join("") : emptyContent("No upcoming exams scheduled")}</div></article></div>`;
+      <article class="panel quick-panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common administration tasks</p></div></div><div class="quick-actions">${quickActions}</div></article>
+      ${attendancePanel}${upcomingPanel}</div>`;
+    if (!canModuleRead("students")) content.querySelector(".student-panel")?.remove();
     content
       .querySelectorAll("[data-go]")
       .forEach((b) =>
@@ -967,16 +1055,20 @@ function calendarDays() {
 }
 
 async function renderModule(module) {
-  if (module === "classes")
-    return renderTabbedModule("classes", [
+  if (module === "classes") {
+    const modules = [
       "classes",
       "subjects",
       "class_subjects",
       "academic_years",
       "academic_terms",
-    ]);
-  if (module === "exams")
-    return renderTabbedModule("exams", ["exams", "results", "grading_scales"]);
+    ].filter(canModuleRead);
+    return renderTabbedModule(modules[0], modules);
+  }
+  if (module === "exams") {
+    const modules = ["exams", "results", "grading_scales"].filter(canModuleRead);
+    return renderTabbedModule(modules[0], modules);
+  }
   if (module === "fees")
     return renderTabbedModule(currentFinanceTab, financeModules);
   const content = $("#pageContent");
@@ -1016,7 +1108,7 @@ async function renderModuleTable(module, slot) {
   const title = config.title,
     isPeople = module === "teachers",
     isClasses = module === "classes";
-  const action = `${module === "results" ? `<button class="btn secondary" id="printResults">Print result sheet</button>` : ""}${module === "fee_structures" ? `<button class="btn secondary" id="applyFeeStructure">Apply to class</button>` : ""}${config.readOnly || module === "attendance" ? "" : `<button class="btn primary" id="addRecordBtn">+ ${module === "payments" ? "Record payment" : "Add " + config.singular.toLowerCase()}</button>`}`;
+  const action = `${module === "results" ? `<button class="btn secondary" id="printResults">Print result sheet</button>` : ""}${module === "fee_structures" && canModuleAction(module, "create") ? `<button class="btn secondary" id="applyFeeStructure">Apply to class</button>` : ""}${!config.readOnly && module !== "attendance" && canModuleAction(module, "create") ? `<button class="btn primary" id="addRecordBtn">+ ${module === "payments" ? "Record payment" : "Add " + config.singular.toLowerCase()}</button>` : ""}`;
   const financeFilters =
     module === "fees"
       ? `<select id="financeClassFilter" class="filter-control"><option value="">All classes</option></select><select id="feeStatusFilter" class="filter-control"><option value="">All fee statuses</option><option>Unpaid</option><option>Partially Paid</option><option>Paid</option><option>Overdue</option></select>`
@@ -1183,7 +1275,7 @@ function renderTable(module, rows, root) {
     ? view
         .map(
           (row) =>
-            `<tr>${config.columns.map(([key]) => `<td>${key === "student_name" ? `<div class="person-cell">${avatar(row.first_name, row.last_name, "blue", row.photo_url)}<strong>${escapeHtml(`${row.first_name || ""} ${row.last_name || ""}`.trim())}</strong></div>` : key === "teacher_name" ? `<div class="person-cell">${avatar(row.first_name, row.last_name, "violet", row.photo_url)}<strong>${escapeHtml(`${row.first_name || ""} ${row.last_name || ""}`.trim())}</strong></div>` : formatCell(key, row[key], row)}</td>`).join("")}${config.readOnly ? "" : `<td><div class="actions"><button class="action-btn" data-view="${row.id}" aria-label="View record">View</button><button class="action-btn" data-edit="${row.id}" aria-label="Edit record">Edit</button>${module === "fees" ? `<button class="action-btn" data-invoice="${row.id}" aria-label="Print invoice">Invoice</button>` : ""}${module === "students" ? `<button class="action-btn" data-report-card="${row.id}">Report card</button>` : ""}<button class="action-btn delete" data-delete="${row.id}" aria-label="Delete record">Delete</button></div></td>`}</tr>`,
+            `<tr>${config.columns.map(([key]) => `<td>${key === "student_name" ? `<div class="person-cell">${avatar(row.first_name, row.last_name, "blue", row.photo_url)}<strong>${escapeHtml(`${row.first_name || ""} ${row.last_name || ""}`.trim())}</strong></div>` : key === "teacher_name" ? `<div class="person-cell">${avatar(row.first_name, row.last_name, "violet", row.photo_url)}<strong>${escapeHtml(`${row.first_name || ""} ${row.last_name || ""}`.trim())}</strong></div>` : formatCell(key, row[key], row)}</td>`).join("")}${config.readOnly ? "" : `<td><div class="actions"><button class="action-btn" data-view="${row.id}" aria-label="View record">View</button>${canModuleAction(module, "update") ? `<button class="action-btn" data-edit="${row.id}" aria-label="Edit record">Edit</button>` : ""}${module === "fees" ? `<button class="action-btn" data-invoice="${row.id}" aria-label="Print invoice">Invoice</button>` : ""}${module === "students" && canModuleRead("reports") ? `<button class="action-btn" data-report-card="${row.id}">Report card</button>` : ""}${canModuleAction(module, "delete") ? `<button class="action-btn delete" data-delete="${row.id}" aria-label="Delete record">Delete</button>` : ""}</div></td>`}</tr>`,
         )
         .join("")
     : emptyRow(
@@ -1274,7 +1366,7 @@ function renderTeacherCards(rows, root, assignments = []) {
           const classes = [
             ...new Set(assigned.map((item) => item.class_name).filter(Boolean)),
           ];
-          return `<article class="teacher-card"><div class="teacher-card-top">${avatar(t.first_name, t.last_name, "violet", t.photo_url)}<span class="card-menu">${statusPill(t.status)}</span></div><h3>${escapeHtml(t.first_name)} ${escapeHtml(t.last_name)}</h3><p>${escapeHtml(t.department || t.specialization || "Teaching staff")}</p><div class="teacher-meta"><span>◉ ${escapeHtml(subjects.join(", ") || t.specialization || "No subjects assigned")}</span><span>▦ ${escapeHtml(classes.join(", ") || "No classes assigned")}</span><span>☎ ${escapeHtml(t.phone || "No phone recorded")}</span><span>✉ ${escapeHtml(t.email || "No email recorded")}</span></div><div class="teacher-actions"><button class="action-btn" data-view="${t.id}">View</button><button class="action-btn" data-edit="${t.id}">Edit</button><button class="action-btn delete" data-delete="${t.id}">Delete</button></div></article>`;
+          return `<article class="teacher-card"><div class="teacher-card-top">${avatar(t.first_name, t.last_name, "violet", t.photo_url)}<span class="card-menu">${statusPill(t.status)}</span></div><h3>${escapeHtml(t.first_name)} ${escapeHtml(t.last_name)}</h3><p>${escapeHtml(t.department || t.specialization || "Teaching staff")}</p><div class="teacher-meta"><span>◉ ${escapeHtml(subjects.join(", ") || t.specialization || "No subjects assigned")}</span><span>▦ ${escapeHtml(classes.join(", ") || "No classes assigned")}</span><span>☎ ${escapeHtml(t.phone || "No phone recorded")}</span><span>✉ ${escapeHtml(t.email || "No email recorded")}</span></div><div class="teacher-actions"><button class="action-btn" data-view="${t.id}">View</button>${canModuleAction("teachers", "update") ? `<button class="action-btn" data-edit="${t.id}">Edit</button>` : ""}${canModuleAction("teachers", "delete") ? `<button class="action-btn delete" data-delete="${t.id}">Delete</button>` : ""}</div></article>`;
         })
         .join("")
     : emptyContent("No teachers found");
@@ -1320,7 +1412,7 @@ function renderClassCards(rows, root) {
           const count = (lookupData.students || []).filter(
             (student) => String(student.class_id) === String(record.id),
           ).length;
-          return `<article class="class-card"><div class="class-card-top"><span class="metric-icon teal">▦</span><span class="small-tag">${escapeHtml(record.academic_year || "School class")}</span></div><h3>${escapeHtml(record.name)}</h3><p>${escapeHtml(record.level)}${record.section ? ` · Section ${escapeHtml(record.section)}` : ""}${record.room ? ` · Room ${escapeHtml(record.room)}` : ""}</p><div class="class-stats"><span>Class teacher <strong>${escapeHtml(record.teacher_name || "Not assigned")}</strong></span><span>Students <strong>${count}</strong></span></div><div class="teacher-actions"><button class="action-btn" data-view="${record.id}">View</button><button class="action-btn" data-edit="${record.id}">Edit</button><button class="action-btn delete" data-delete="${record.id}">Delete</button></div></article>`;
+          return `<article class="class-card"><div class="class-card-top"><span class="metric-icon teal">▦</span><span class="small-tag">${escapeHtml(record.academic_year || "School class")}</span></div><h3>${escapeHtml(record.name)}</h3><p>${escapeHtml(record.level)}${record.section ? ` · Section ${escapeHtml(record.section)}` : ""}${record.room ? ` · Room ${escapeHtml(record.room)}` : ""}</p><div class="class-stats"><span>Class teacher <strong>${escapeHtml(record.teacher_name || "Not assigned")}</strong></span><span>Students <strong>${count}</strong></span></div><div class="teacher-actions"><button class="action-btn" data-view="${record.id}">View</button>${canModuleAction("classes", "update") ? `<button class="action-btn" data-edit="${record.id}">Edit</button>` : ""}${canModuleAction("classes", "delete") ? `<button class="action-btn delete" data-delete="${record.id}">Delete</button>` : ""}</div></article>`;
         })
         .join("")
     : emptyContent("No classes found");
@@ -1580,7 +1672,10 @@ function wireAttendance(rows, root) {
               (lookupData.classes || []).find(
                 (item) => item.id === student.class_id,
               )?.name || "—";
-            return `<tr data-student="${student.id}" data-existing="${saved?.id || ""}"><td><div class="person-cell">${avatar(student.first_name, student.last_name, "blue", student.photo_url)}<strong>${escapeHtml(student.first_name)} ${escapeHtml(student.last_name)}</strong></div></td><td>${escapeHtml(student.admission_no || "—")}</td><td>${escapeHtml(className)}</td><td><select class="attendance-status">${options}</select></td><td><input class="attendance-remarks" value="${escapeHtml(saved?.remarks || "")}" placeholder="Add note"></td><td>${saved ? statusPill("Saved") : statusPill("New")}</td></tr>`;
+            const canEdit = saved
+              ? canModuleAction("attendance", "update")
+              : canModuleAction("attendance", "create");
+            return `<tr data-student="${student.id}" data-existing="${saved?.id || ""}"><td><div class="person-cell">${avatar(student.first_name, student.last_name, "blue", student.photo_url)}<strong>${escapeHtml(student.first_name)} ${escapeHtml(student.last_name)}</strong></div></td><td>${escapeHtml(student.admission_no || "—")}</td><td>${escapeHtml(className)}</td><td><select class="attendance-status" ${canEdit ? "" : "disabled"}>${options}</select></td><td><input class="attendance-remarks" value="${escapeHtml(saved?.remarks || "")}" placeholder="Add note" ${canEdit ? "" : "disabled"}></td><td>${saved ? statusPill("Saved") : statusPill("New")}</td></tr>`;
           })
           .join("")
       : emptyRow(6, "No students found for this class");
@@ -1592,12 +1687,12 @@ function wireAttendance(rows, root) {
   $("#searchBox", root)?.addEventListener("input", drawRows);
   drawRows();
   $("#bulkPresent", root)?.addEventListener("click", () =>
-    root.querySelectorAll(".attendance-status").forEach((select) => {
+    root.querySelectorAll(".attendance-status:not(:disabled)").forEach((select) => {
       select.value = "Present";
     }),
   );
   $("#bulkAbsent", root)?.addEventListener("click", () =>
-    root.querySelectorAll(".attendance-status").forEach((select) => {
+    root.querySelectorAll(".attendance-status:not(:disabled)").forEach((select) => {
       select.value = "Absent";
     }),
   );
@@ -1609,6 +1704,12 @@ function wireAttendance(rows, root) {
     button.disabled = true;
     try {
       for (const row of records) {
+        if (
+          (row.dataset.existing && !canModuleAction("attendance", "update")) ||
+          (!row.dataset.existing && !canModuleAction("attendance", "create"))
+        ) {
+          continue;
+        }
         const payload = {
           student_id: Number(row.dataset.student),
           class_id: classSelect.value || null,
@@ -1639,8 +1740,15 @@ function wireAttendance(rows, root) {
     }
   });
 }
-function attendanceControls() {
-  return `<section class="panel attendance-controls"><label>Attendance date<input id="attendanceDate" type="date" value="${new Date().toISOString().slice(0, 10)}"></label><label>Class<select id="attendanceClass"><option value="">All classes</option>${(lookupData.classes || []).map((c) => `<option value="${c.id}">${escapeHtml(c.name)}${c.section ? ` — ${escapeHtml(c.section)}` : ""}</option>`).join("")}</select></label><label>Subject / session<select id="attendanceSubject"><option value="">General attendance</option>${(lookupData.subjects || []).map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join("")}</select><small>You can record separate attendance for each subject on the same day.</small></label></section><div class="toolbar"><button class="btn secondary" id="bulkPresent">Mark visible present</button><button class="btn secondary" id="bulkAbsent">Mark visible absent</button><button class="btn primary" id="saveAttendance">Save attendance</button></div>`;
+function attendanceControls(
+  canWrite =
+    canModuleAction("attendance", "create") ||
+    canModuleAction("attendance", "update"),
+) {
+  const toolbar = canWrite
+    ? `<div class="toolbar"><button class="btn secondary" id="bulkPresent">Mark visible present</button><button class="btn secondary" id="bulkAbsent">Mark visible absent</button><button class="btn primary" id="saveAttendance">Save attendance</button></div>`
+    : "";
+  return `<section class="panel attendance-controls"><label>Attendance date<input id="attendanceDate" type="date" value="${new Date().toISOString().slice(0, 10)}"></label><label>Class<select id="attendanceClass"><option value="">All classes</option>${(lookupData.classes || []).map((c) => `<option value="${c.id}">${escapeHtml(c.name)}${c.section ? ` — ${escapeHtml(c.section)}` : ""}</option>`).join("")}</select></label><label>Subject / session<select id="attendanceSubject"><option value="">General attendance</option>${(lookupData.subjects || []).map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join("")}</select><small>You can record separate attendance for each subject on the same day.</small></label></section>${toolbar}`;
 }
 function openModal(module, record = null) {
   editingId = record?.id || null;
@@ -1827,9 +1935,302 @@ function downloadCsv(filename, rows) {
   link.click();
   URL.revokeObjectURL(url);
 }
+const permissionLabels = {
+  dashboard: "Dashboard",
+  students: "Students",
+  teachers: "Teachers",
+  classes: "Classes",
+  subjects: "Subjects",
+  class_subjects: "Class subject assignments",
+  academic_years: "Academic years",
+  academic_terms: "Academic terms",
+  attendance: "Attendance",
+  exams: "Examinations",
+  results: "Results",
+  grading_scales: "Grading scales",
+  reports: "Reports",
+};
+function permissionEditor(role, selected) {
+  const defaults = adminPermissionDefaults[role] || {};
+  return Object.entries(defaults).map(([module, actions]) => {
+    const granted = selected?.[module] || {};
+    return `<fieldset class="permission-group"><legend>${escapeHtml(permissionLabels[module] || module)}</legend><div>${Object.keys(actions).map((action) => `<label><input type="checkbox" data-permission-module="${module}" data-permission-action="${action}" ${granted[action] === true ? "checked" : ""}><span>${action === "view" ? "View" : action[0].toUpperCase() + action.slice(1)}</span></label>`).join("")}</div></fieldset>`;
+  }).join("");
+}
+function readPermissionEditor(root) {
+  const permissions = {};
+  root.querySelectorAll("[data-permission-module]").forEach((input) => {
+    const { permissionModule: module, permissionAction: action } = input.dataset;
+    permissions[module] ||= {};
+    permissions[module][action] = input.checked;
+  });
+  return permissions;
+}
+function bindPermissionDependencies(root) {
+  root.querySelectorAll("[data-permission-module]").forEach((input) => {
+    input.addEventListener("change", () => {
+      const { permissionModule: module, permissionAction: action } = input.dataset;
+      const related = root.querySelectorAll(`[data-permission-module="${module}"]`);
+      if (action === "view" && !input.checked) {
+        related.forEach((permission) => {
+          if (permission.dataset.permissionAction !== "view") permission.checked = false;
+        });
+      } else if (input.checked) {
+        related.forEach((permission) => {
+          if (permission.dataset.permissionAction === "view") permission.checked = true;
+        });
+      }
+    });
+  });
+}
+async function renderAdminManagement() {
+  const content = $("#pageContent");
+  content.innerHTML = `${pageIntro("SYSTEM ACCESS", "Admin Management", "Create and manage subordinate administrators, role permissions and account activity.")}<div class="admin-management-grid">
+    <section class="panel admin-form-panel"><div class="panel-head"><div><h2>Create administrator</h2><p>Only Admin and Assistant Admin accounts can be created here. Parent and guardian details are managed in student records.</p></div></div><form id="adminCreateForm" class="admin-form-grid">
+      <label>Full name<input id="createAdminName" required maxlength="120"></label>
+      <label>Username<input id="createAdminUsername" required maxlength="60" autocomplete="off"></label>
+      <label>Email<input id="createAdminEmail" type="email" required maxlength="120"></label>
+      <label>Role<select id="createAdminRole"><option value="admin">Admin</option><option value="assistant_admin">Assistant Admin</option></select></label>
+      <label>Password<input id="createAdminPassword" type="password" required minlength="8" autocomplete="new-password"></label>
+      <label>Confirm password<input id="createAdminConfirm" type="password" required minlength="8" autocomplete="new-password"></label>
+      <div class="permission-editor full-width"><h3>Permissions</h3><div id="createAdminPermissions" class="permission-grid">Loading permission options…</div></div>
+      <button class="btn primary" type="submit">Create account</button><p id="adminCreateMessage" class="settings-note" aria-live="polite"></p>
+    </form></section>
+    <section class="panel admin-directory-panel"><div class="panel-head"><div><h2>Administrator accounts</h2><p>Super Admin accounts are protected from editing here.</p></div></div>
+      <div class="admin-filters"><label class="search-control"><svg class="icon"><use href="#i-search" /></svg><input id="adminSearch" type="search" placeholder="Search name or email"></label><select id="adminRoleFilter" class="filter-control"><option value="">All roles</option><option value="super_admin">Super Admin</option><option value="admin">Admin</option><option value="assistant_admin">Assistant Admin</option></select></div>
+      <div class="table-wrap"><table><thead><tr><th>Administrator</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="adminAccounts"><tr><td colspan="5">Loading administrator accounts…</td></tr></tbody></table></div>
+    </section>
+    <section id="adminEditPanel" class="panel admin-form-panel full-width hidden"><div class="panel-head"><div><h2>Edit administrator</h2><p>Update account details, status and the allowed permissions.</p></div><button id="cancelAdminEdit" class="btn secondary" type="button">Close</button></div>
+      <form id="adminEditForm" class="admin-form-grid">
+        <input id="editAdminId" type="hidden">
+        <label>Full name<input id="editAdminName" required maxlength="120"></label>
+        <label>Username<input id="editAdminUsername" required maxlength="60"></label>
+        <label>Email<input id="editAdminEmail" type="email" required maxlength="120"></label>
+        <label>Role<select id="editAdminRole"><option value="admin">Admin</option><option value="assistant_admin">Assistant Admin</option></select></label>
+        <div class="permission-editor full-width"><h3>Permissions</h3><div id="editAdminPermissions" class="permission-grid"></div></div>
+        <button class="btn primary" type="submit">Save changes</button><p id="adminEditMessage" class="settings-note" aria-live="polite"></p>
+      </form>
+      <form id="adminResetForm" class="admin-form-grid admin-reset-form">
+        <h3 class="full-width">Reset password</h3>
+        <label>New password<input id="resetAdminPassword" type="password" required minlength="8" autocomplete="new-password"></label>
+        <label>Confirm new password<input id="resetAdminConfirm" type="password" required minlength="8" autocomplete="new-password"></label>
+        <button class="btn secondary" type="submit">Reset password</button><p id="adminResetMessage" class="settings-note" aria-live="polite"></p>
+      </form>
+    </section>
+    <section class="panel admin-activity-panel full-width"><div class="panel-head"><div><h2>Administrator activity</h2><p>Recent sign-ins and account management actions.</p></div></div>
+      <div class="table-wrap"><table><thead><tr><th>When</th><th>Administrator</th><th>Action</th><th>Account</th><th>Details</th></tr></thead><tbody id="adminActivity"><tr><td colspan="5">Loading activity…</td></tr></tbody></table></div>
+    </section>
+  </div>`;
+
+  const accountBody = $("#adminAccounts");
+  const loadAccounts = async () => {
+    const params = new URLSearchParams();
+    if ($("#adminSearch").value.trim()) params.set("search", $("#adminSearch").value.trim());
+    if ($("#adminRoleFilter").value) params.set("role", $("#adminRoleFilter").value);
+    const accounts = await api(`/admin-management?${params}`);
+    accountBody.innerHTML = accounts.length ? accounts.map((user) => {
+      const editable = user.role !== "super_admin";
+      return `<tr><td><strong>${escapeHtml(user.full_name)}</strong><small class="admin-account-username">${escapeHtml(user.username)}</small></td><td>${escapeHtml(user.email || "—")}</td><td><span class="role-badge ${escapeHtml(user.role)}">${escapeHtml(roleTitle(user.role))}</span></td><td>${statusPill(user.is_active ? "Active" : "Inactive")}</td><td>${editable ? `<div class="actions"><button class="action-btn" data-edit-admin="${user.id}">Edit</button><button class="action-btn" data-toggle-admin="${user.id}" data-active="${user.is_active}">${user.is_active ? "Deactivate" : "Activate"}</button><button class="action-btn" data-reset-admin="${user.id}">Reset password</button></div>` : `<span class="cell-muted">Protected account</span>`}</td></tr>`;
+    }).join("") : `<tr><td colspan="5" class="empty-state">No administrator accounts match this search.</td></tr>`;
+    accountBody.querySelectorAll("[data-edit-admin]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const user = accounts.find((item) => Number(item.id) === Number(button.dataset.editAdmin));
+        if (!user) return;
+        const permissions = typeof user.permissions === "string"
+          ? JSON.parse(user.permissions || "{}")
+          : user.permissions || {};
+        $("#editAdminId").value = user.id;
+        $("#editAdminName").value = user.full_name;
+        $("#editAdminUsername").value = user.username;
+        $("#editAdminEmail").value = user.email || "";
+        $("#editAdminRole").value = user.role;
+        $("#adminEditForm").dataset.isActive = String(Boolean(user.is_active));
+        $("#editAdminPermissions").innerHTML = permissionEditor(user.role, permissions);
+        bindPermissionDependencies($("#editAdminPermissions"));
+        $("#adminEditPanel").classList.remove("hidden");
+        $("#adminEditPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+    accountBody.querySelectorAll("[data-toggle-admin]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const user = accounts.find((item) => Number(item.id) === Number(button.dataset.toggleAdmin));
+        if (!user) return;
+        const activating = !Number(button.dataset.active);
+        if (!confirm(`${activating ? "Activate" : "Deactivate"} ${user.full_name}'s account?`)) return;
+        try {
+          await api(`/admin-management/${user.id}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              full_name: user.full_name,
+              username: user.username,
+              email: user.email,
+              role: user.role,
+              permissions: typeof user.permissions === "string" ? JSON.parse(user.permissions || "{}") : user.permissions,
+              is_active: activating,
+            }),
+          });
+          showToast(`Administrator account ${activating ? "activated" : "deactivated"}.`);
+          await loadAccounts();
+          await loadActivity();
+        } catch (error) {
+          showToast(error.message);
+        }
+      });
+    });
+    accountBody.querySelectorAll("[data-reset-admin]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const user = accounts.find((item) => Number(item.id) === Number(button.dataset.resetAdmin));
+        if (!user) return;
+        $("#editAdminId").value = user.id;
+        $("#adminResetMessage").textContent = `Resetting password for ${user.full_name}.`;
+        $("#adminEditPanel").classList.remove("hidden");
+        $("#adminEditPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+        $("#resetAdminPassword").focus();
+      });
+    });
+  };
+  const loadActivity = async () => {
+    const items = await api("/admin-management/activity");
+    $("#adminActivity").innerHTML = items.length ? items.map((item) => {
+      let details = "";
+      try {
+        details = item.details ? JSON.stringify(JSON.parse(item.details)) : "";
+      } catch {
+        details = String(item.details || "");
+      }
+      return `<tr><td>${escapeHtml(new Date(item.created_at).toLocaleString())}</td><td>${escapeHtml(item.actor_name || "System")}<small class="admin-account-username">${escapeHtml(roleTitle(item.actor_role))}</small></td><td>${escapeHtml(item.action.replaceAll("_", " "))}</td><td>${escapeHtml(item.target_name || "—")}</td><td>${escapeHtml(details)}</td></tr>`;
+    }).join("") : `<tr><td colspan="5" class="empty-state">No administrator activity has been recorded yet.</td></tr>`;
+  };
+
+  try {
+    adminPermissionDefaults = await api("/admin-management/permissions");
+    const drawCreatePermissions = () => {
+      const role = $("#createAdminRole").value;
+      $("#createAdminPermissions").innerHTML = permissionEditor(role, adminPermissionDefaults[role]);
+      bindPermissionDependencies($("#createAdminPermissions"));
+    };
+    const drawEditPermissions = () => {
+      const role = $("#editAdminRole").value;
+      $("#editAdminPermissions").innerHTML = permissionEditor(role, adminPermissionDefaults[role]);
+      bindPermissionDependencies($("#editAdminPermissions"));
+    };
+    drawCreatePermissions();
+    $("#createAdminRole").addEventListener("change", drawCreatePermissions);
+    $("#editAdminRole").addEventListener("change", drawEditPermissions);
+    $("#adminCreateForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const message = $("#adminCreateMessage");
+      message.textContent = "";
+      try {
+        await api("/admin-management", {
+          method: "POST",
+          body: JSON.stringify({
+            full_name: $("#createAdminName").value.trim(),
+            username: $("#createAdminUsername").value.trim(),
+            email: $("#createAdminEmail").value.trim(),
+            role: $("#createAdminRole").value,
+            password: $("#createAdminPassword").value,
+            confirm_password: $("#createAdminConfirm").value,
+            permissions: readPermissionEditor($("#createAdminPermissions")),
+          }),
+        });
+        event.target.reset();
+        drawCreatePermissions();
+        showToast("Administrator account created.");
+        await loadAccounts();
+        await loadActivity();
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    });
+    $("#adminEditForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const message = $("#adminEditMessage");
+      message.textContent = "";
+      try {
+        const id = $("#editAdminId").value;
+        await api(`/admin-management/${id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            full_name: $("#editAdminName").value.trim(),
+            username: $("#editAdminUsername").value.trim(),
+            email: $("#editAdminEmail").value.trim(),
+            role: $("#editAdminRole").value,
+            is_active: $("#adminEditForm").dataset.isActive === "true",
+            permissions: readPermissionEditor($("#editAdminPermissions")),
+          }),
+        });
+        showToast("Administrator account updated.");
+        await loadAccounts();
+        await loadActivity();
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    });
+    $("#adminResetForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const message = $("#adminResetMessage");
+      message.textContent = "";
+      if ($("#resetAdminPassword").value !== $("#resetAdminConfirm").value) {
+        message.textContent = "The new passwords do not match.";
+        return;
+      }
+      try {
+        await api(`/admin-management/${$("#editAdminId").value}/reset-password`, {
+          method: "POST",
+          body: JSON.stringify({
+            password: $("#resetAdminPassword").value,
+            confirm_password: $("#resetAdminConfirm").value,
+          }),
+        });
+        event.target.reset();
+        message.textContent = "Password reset successfully.";
+        showToast("Administrator password reset.");
+        await loadActivity();
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    });
+    $("#cancelAdminEdit").addEventListener("click", () => {
+      $("#adminEditPanel").classList.add("hidden");
+    });
+    $("#adminSearch").addEventListener("input", () => {
+      window.clearTimeout(window.adminSearchTimeout);
+      window.adminSearchTimeout = window.setTimeout(() => loadAccounts().catch((error) => showToast(error.message)), 180);
+    });
+    $("#adminRoleFilter").addEventListener("change", () => {
+      loadAccounts().catch((error) => showToast(error.message));
+    });
+    await Promise.all([loadAccounts(), loadActivity()]);
+  } catch (error) {
+    $("#adminAccounts").innerHTML = `<tr><td colspan="5">${escapeHtml(error.message)}</td></tr>`;
+    $("#adminActivity").innerHTML = `<tr><td colspan="5">${escapeHtml(error.message)}</td></tr>`;
+    showToast(error.message);
+  }
+}
 async function renderReports() {
   const content = $("#pageContent");
   content.innerHTML = `${pageIntro("INSIGHTS", "Reports", "A live summary built from records in your school database.")}<div class="loading-card">Preparing report data…</div>`;
+  if (["admin", "assistant_admin"].includes(currentUser?.role)) {
+    try {
+      const reportModules = [
+        ["students", "Students", "♙", "blue"],
+        ["teachers", "Teachers", "♧", "violet"],
+        ["classes", "Classes", "▦", "teal"],
+        ["attendance", "Attendance records", "✓", "teal"],
+        ["results", "Exam results", "▤", "orange"],
+      ].filter(([module]) => canModuleRead(module));
+      const rows = await Promise.all(
+        reportModules.map(async ([module]) => [module, await api(`/${module}`)]),
+      );
+      const counts = Object.fromEntries(rows.map(([module, records]) => [module, records.length]));
+      content.innerHTML = `${pageIntro("INSIGHTS", "Reports", "A summary of the school records available to your role.", `<button class="btn secondary" id="printReport">Print report</button>`)}<div class="metrics-grid">${reportModules.map(([module, label, icon, color]) => metricCard(label, counts[module], "Available records", icon, color)).join("")}</div><section class="panel chart-panel"><div class="panel-head"><div><h2>Role-limited report summary</h2><p>Financial records are available to Super Admin only.</p></div></div><div class="record-list">${reportModules.map(([module, label]) => `<div><span>${escapeHtml(label)}</span><strong>${counts[module] || 0}</strong></div>`).join("")}</div></section>`;
+      $("#printReport").addEventListener("click", () => window.print());
+    } catch (error) {
+      content.innerHTML = `${pageIntro("INSIGHTS", "Reports", "Live school reports")}<div class="notice error">${escapeHtml(error.message)}</div>`;
+    }
+    return;
+  }
   try {
     const [
       stats,
@@ -1916,7 +2317,7 @@ async function renderSettings() {
   content.innerHTML = `${pageIntro("PREFERENCES", "Settings", "School details and academic settings saved to the school database.")}<div class="settings-grid"><article class="panel settings-card"><div class="settings-icon">▣</div><div><h2>School information</h2><p>Update the details shown across the school portal.</p></div><div class="settings-fields"><label>School name<input id="setting_school_name" maxlength="160"></label><label>Phone<input id="setting_school_phone" maxlength="40"></label><label>Email<input id="setting_school_email" type="email" maxlength="120"></label><label>Address<input id="setting_school_address" maxlength="255"></label><label>School logo URL<input id="setting_school_logo" type="url" maxlength="500" placeholder="Paste image URL"></label><label>Currency<input id="setting_currency" maxlength="10" value="USD"></label></div><button class="btn primary" id="saveSchoolSettings">Save school information</button><p id="settingsMessage" class="settings-note"></p></article><article class="panel settings-card"><div class="settings-icon blue">◈</div><div><h2>Academic calendar</h2><p>Choose the current academic year and term from saved records.</p></div><div class="settings-fields"><label>Current year<select id="current_academic_year"><option value="">Select year</option></select></label><label>Current term<select id="current_term"><option value="">Select term</option></select></label></div><button class="btn secondary" id="saveAcademicSettings">Save academic settings</button><hr><h2>Display preferences</h2><div class="settings-fields"><label>Date format<select id="dateFormat"><option value="local">Local format</option><option value="iso">YYYY-MM-DD</option></select></label><label>Dashboard density<select id="density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label></div><button class="btn secondary" id="savePreferences">Save display preferences</button></article><article class="panel settings-card"><div><h2>Manage academic years</h2><p>Create years and terms in Classes & Subjects using the tabs above the records.</p><button class="btn secondary" id="manageYears">Open academic years</button></div></article></div>`;
   content.insertAdjacentHTML(
     "beforeend",
-    `<article class="panel settings-card full-width"><h2>User management</h2><p>Create and maintain staff portal accounts.</p><form id="newUserForm" class="settings-fields"><label>Full name<input id="newUserName" required maxlength="120"></label><label>Username<input id="newUsername" required maxlength="60"></label><label>Temporary password<input id="newUserPassword" type="password" required minlength="8"></label><label>Role<select id="newUserRole"><option value="teacher">Teacher</option><option value="accountant">Accountant</option><option value="admin">Administrator</option></select></label><button class="btn primary">Create user</button></form><div class="table-wrap"><table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="usersTable"><tr><td colspan="5">Loading user accounts...</td></tr></tbody></table></div></article>`,
+    `<article class="panel settings-card full-width"><h2>User management</h2><p>Create and maintain staff portal accounts.</p><form id="newUserForm" class="settings-fields"><label>Full name<input id="newUserName" required maxlength="120"></label><label>Username<input id="newUsername" required maxlength="60"></label><label>Temporary password<input id="newUserPassword" type="password" required minlength="8"></label><label>Role<select id="newUserRole"><option value="teacher">Teacher</option><option value="accountant">Accountant</option></select></label><button class="btn primary">Create user</button></form><div class="table-wrap"><table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="usersTable"><tr><td colspan="5">Loading user accounts...</td></tr></tbody></table></div></article>`,
   );
   const loadUsers = async () => {
     const users = await api("/users");
@@ -2070,7 +2471,7 @@ async function renderSettings() {
 }
 async function renderProfile() {
   const content = $("#pageContent");
-  content.innerHTML = `${pageIntro("ACCOUNT", "Admin profile", "Update your administrator account and password.")}<div class="settings-grid"><form class="panel settings-card" id="profileForm"><h2>Personal information</h2><div class="settings-fields"><label>Full name<input id="profileName" required maxlength="120"></label><label>Username<input id="profileUsername" required maxlength="60"></label><label>Role<input value="${escapeHtml(currentUser?.role || "admin")}" readonly></label></div><button class="btn primary">Save profile</button><p id="profileMessage" class="settings-note"></p></form><form class="panel settings-card" id="passwordForm"><h2>Change password</h2><div class="settings-fields"><label>Current password<input id="currentPassword" type="password" required autocomplete="current-password"></label><label>New password<input id="newPassword" type="password" required minlength="8" autocomplete="new-password"></label><label>Confirm new password<input id="confirmPassword" type="password" required minlength="8" autocomplete="new-password"></label></div><button class="btn primary">Update password</button><p id="passwordMessage" class="settings-note"></p></form></div>`;
+  content.innerHTML = `${pageIntro("ACCOUNT", "Admin profile", "Update your administrator account and password.")}<div class="settings-grid"><form class="panel settings-card" id="profileForm"><h2>Personal information</h2><div class="settings-fields"><label>Full name<input id="profileName" required maxlength="120"></label><label>Username<input id="profileUsername" required maxlength="60"></label>  <label>Role<input value="${escapeHtml(roleTitle(currentUser?.role || "admin"))}" readonly></label></div><button class="btn primary">Save profile</button><p id="profileMessage" class="settings-note"></p></form><form class="panel settings-card" id="passwordForm"><h2>Change password</h2><div class="settings-fields"><label>Current password<input id="currentPassword" type="password" required autocomplete="current-password"></label><label>New password<input id="newPassword" type="password" required minlength="8" autocomplete="new-password"></label><label>Confirm new password<input id="confirmPassword" type="password" required minlength="8" autocomplete="new-password"></label></div><button class="btn primary">Update password</button><p id="passwordMessage" class="settings-note"></p></form></div>`;
   $("#profileName").value = currentUser?.name || "";
   $("#profileUsername").value = currentUser?.username || "";
   $("#profileForm").addEventListener("submit", async (e) => {
@@ -2121,7 +2522,12 @@ async function renderProfile() {
 (async function init() {
   if (token && currentUser) {
     try {
-      await api("/auth/me");
+      const session = await api("/auth/me");
+      currentUser = session.user;
+      const store = localStorage.getItem("sms_token")
+        ? localStorage
+        : sessionStorage;
+      store.setItem("sms_user", JSON.stringify(currentUser));
       await refreshLookups();
       showApp();
     } catch {

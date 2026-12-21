@@ -16,14 +16,34 @@ const pool = require("../db");
       process.exit(1);
     }
 
-    const hash = await bcrypt.hash(password, 12);
-    await pool.execute(
-      `INSERT INTO users (full_name, username, password_hash, role, is_active)
-       VALUES (?, ?, ?, 'admin', 1)
-       ON DUPLICATE KEY UPDATE full_name=VALUES(full_name), password_hash=VALUES(password_hash), role='admin', is_active=1`,
-      [fullName, username, hash],
+    const [[existingSuperAdmin]] = await pool.query(
+      "SELECT id, username FROM users WHERE role='super_admin' ORDER BY id LIMIT 1",
     );
-    console.log(`Admin account ready. Username: ${username}`);
+    const [[existingUsername]] = await pool.execute(
+      "SELECT id, role FROM users WHERE username=? LIMIT 1",
+      [username],
+    );
+    if (existingSuperAdmin && Number(existingSuperAdmin.id) !== Number(existingUsername?.id)) {
+      throw new Error("A Super Admin already exists. This script will not create a duplicate administrator.");
+    }
+    if (existingUsername && existingUsername.role !== "super_admin") {
+      throw new Error("That username belongs to a non-Super-Admin account and cannot be promoted by this script.");
+    }
+
+    const hash = await bcrypt.hash(password, 12);
+    if (existingUsername) {
+      await pool.execute(
+        "UPDATE users SET full_name=?, password_hash=?, is_active=1, auth_version=auth_version+1 WHERE id=?",
+        [fullName, hash, existingUsername.id],
+      );
+    } else {
+      await pool.execute(
+        `INSERT INTO users (full_name, username, password_hash, role, is_active)
+         VALUES (?, ?, ?, 'super_admin', 1)`,
+        [fullName, username, hash],
+      );
+    }
+    console.log(`Super Admin account ready. Username: ${username}`);
   } catch (err) {
     console.error(err);
     process.exitCode = 1;

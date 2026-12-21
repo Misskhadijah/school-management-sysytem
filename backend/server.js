@@ -9,6 +9,13 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const pool = require("./db");
 const { authenticate, adminOnly } = require("./middleware/auth");
+const {
+  defaultPermissions,
+  hasPermission,
+  moduleAccess,
+  sanitizePermissions,
+  storedPermissions,
+} = require("./middleware/permissions");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -299,6 +306,39 @@ function invoiceNumber(id) {
   return `INV-${new Date().getFullYear()}-${String(id).padStart(6, "0")}`;
 }
 
+async function logAdminActivity(actorId, targetId, action, details = {}) {
+  await pool.execute(
+    "INSERT INTO admin_activity_logs (actor_user_id, target_user_id, action, details) VALUES (?, ?, ?, ?)",
+    [actorId || null, targetId || null, action, JSON.stringify(details)],
+  );
+}
+
+function auditAdminMutation(req, res, next) {
+  res.once("finish", () => {
+    if (
+      res.statusCode < 200 ||
+      res.statusCode >= 300 ||
+      !["super_admin", "admin", "assistant_admin"].includes(req.user?.role)
+    ) {
+      return;
+    }
+    const resource = req.params.module || req.params.kind || req.path.split("/").filter(Boolean).slice(-1)[0] || "account";
+    logAdminActivity(req.user.id, null, `${req.method.toLowerCase()}_${resource}`, {
+      path: req.path,
+    }).catch((error) => {
+      console.error("Could not record administrator activity:", error.code || error.message);
+    });
+  });
+  next();
+}
+
+function blockSubordinateAdmin(req, res, next) {
+  if (["admin", "assistant_admin"].includes(req.user?.role)) {
+    return res.status(403).json({ message: "Super Admin permission required." });
+  }
+  next();
+}
+
 app.get("/api/health", async (req, res) => {
   try {
     await pool.query("SELECT 1");
@@ -311,6 +351,13 @@ app.get("/api/health", async (req, res) => {
   }
 });
 
+app.get("/api/admin-management/permissions", authenticate, adminOnly, (req, res) => {
+  res.json({
+    admin: defaultPermissions("admin"),
+    assistant_admin: defaultPermissions("assistant_admin"),
+  });
+});
+
 app.post("/api/auth/login", async (req, res) => {
   try {
     const { username, password } = req.body;
@@ -318,7 +365,7 @@ app.post("/api/auth/login", async (req, res) => {
       return res.status(400).json({ message: "Enter username and password." });
 
     const [rows] = await pool.execute(
-      "SELECT id, full_name, username, password_hash, role, is_active FROM users WHERE username = ? LIMIT 1",
+      "SELECT id, full_name, username, password_hash, role, is_active, permissions, auth_version FROM users WHERE username = ? LIMIT 1",
       [username],
     );
     const user = rows[0];
@@ -332,12 +379,16 @@ app.post("/api/auth/login", async (req, res) => {
         .json({ message: "Incorrect username or password." });
     }
 
+    if (["super_admin", "admin", "assistant_admin"].includes(user.role)) {
+      await logAdminActivity(user.id, user.id, "login");
+    }
     const token = jwt.sign(
       {
         id: user.id,
         username: user.username,
         name: user.full_name,
         role: user.role,
+        auth_version: user.auth_version,
       },
       process.env.JWT_SECRET,
       { expiresIn: "8h" },
@@ -349,6 +400,7 @@ app.post("/api/auth/login", async (req, res) => {
         name: user.full_name,
         username: user.username,
         role: user.role,
+        permissions: storedPermissions(user.role, user.permissions),
       },
     });
   } catch (err) {
@@ -368,10 +420,18 @@ app.post("/api/auth/login", async (req, res) => {
 });
 
 app.get("/api/auth/me", authenticate, (req, res) =>
-  res.json({ user: req.user }),
+  res.json({
+    user: {
+      id: req.user.id,
+      username: req.user.username,
+      name: req.user.name,
+      role: req.user.role,
+      permissions: req.user.permissions,
+    },
+  }),
 );
 
-app.get("/api/dashboard", authenticate, async (req, res) => {
+app.get("/api/dashboard", authenticate, moduleAccess("dashboard"), async (req, res) => {
   try {
     const queries = [
       ["students", "SELECT COUNT(*) AS total FROM students"],
@@ -426,7 +486,27 @@ app.get("/api/dashboard", authenticate, async (req, res) => {
     const [upcoming] = await pool.query(
       "SELECT e.id, e.name, e.exam_date, c.name AS class_name, s.name AS subject_name FROM exams e JOIN classes c ON c.id=e.class_id JOIN subjects s ON s.id=e.subject_id WHERE e.exam_date >= CURDATE() ORDER BY e.exam_date ASC LIMIT 5",
     );
-    result.upcomingExams = upcoming;
+    result.upcomingExams = req.user.role === "assistant_admin" ? [] : upcoming;
+    if (["admin", "assistant_admin"].includes(req.user.role)) {
+      delete result.unpaidFees;
+      delete result.feesCollected;
+      delete result.overdueFees;
+    }
+    if (["admin", "assistant_admin"].includes(req.user.role)) {
+      if (!hasPermission(req.user, "students", "view")) {
+        delete result.students;
+        delete result.recentStudents;
+        delete result.newStudentsThisTerm;
+      }
+      if (!hasPermission(req.user, "teachers", "view")) delete result.teachers;
+      if (!hasPermission(req.user, "classes", "view")) delete result.classes;
+      if (!hasPermission(req.user, "subjects", "view")) delete result.subjects;
+      if (!hasPermission(req.user, "attendance", "view")) {
+        delete result.presentToday;
+        delete result.attendanceToday;
+      }
+      if (!hasPermission(req.user, "exams", "view")) result.upcomingExams = [];
+    }
     res.json(result);
   } catch (err) {
     console.error(err);
@@ -457,20 +537,34 @@ app.get("/api/lookups", authenticate, async (req, res) => {
     const [academic_years] = await pool.query("SELECT id, name, status FROM academic_years ORDER BY start_date DESC");
     const [academic_terms] = await pool.query("SELECT id, academic_year_id, name, status FROM academic_terms ORDER BY start_date DESC");
     const [fee_structures] = await pool.query("SELECT id, class_id, fee_type, amount FROM fee_structures ORDER BY id DESC");
-    res.json({ classes, students, teachers, subjects, exams, fees, academic_years, academic_terms, fee_structures });
+    const subordinate = ["admin", "assistant_admin"].includes(req.user.role);
+    const lookupResult = {
+      classes: !subordinate || hasPermission(req.user, "classes", "view") ? classes : [],
+      students: !subordinate || hasPermission(req.user, "students", "view") ? students : [],
+      teachers: !subordinate || hasPermission(req.user, "teachers", "view") ? teachers : [],
+      subjects: !subordinate || hasPermission(req.user, "subjects", "view") ? subjects : [],
+      exams: !subordinate || hasPermission(req.user, "exams", "view") ? exams : [],
+      academic_years: !subordinate || hasPermission(req.user, "academic_years", "view") ? academic_years : [],
+      academic_terms: !subordinate || hasPermission(req.user, "academic_terms", "view") ? academic_terms : [],
+    };
+    if (!subordinate || req.user.role === "super_admin") {
+      lookupResult.fees = fees;
+      lookupResult.fee_structures = fee_structures;
+    }
+    res.json(lookupResult);
   } catch (err) {
     res.status(500).json({ message: "Could not load dropdown data." });
   }
 });
 
-app.get("/api/settings", authenticate, async (req, res) => {
+app.get("/api/settings", authenticate, blockSubordinateAdmin, async (req, res) => {
   try {
     const [rows] = await pool.query("SELECT setting_key, setting_value FROM school_settings");
     res.json(Object.fromEntries(rows.map(row => [row.setting_key, row.setting_value])));
   } catch (err) { res.status(500).json({ message: "Could not load school settings." }); }
 });
 
-app.put("/api/settings", authenticate, adminOnly, async (req, res) => {
+app.put("/api/settings", authenticate, adminOnly, auditAdminMutation, async (req, res) => {
   const allowed = ["school_name", "school_phone", "school_email", "school_address", "school_logo", "current_academic_year", "current_term", "currency"];
   const connection = await pool.getConnection();
   try {
@@ -483,18 +577,18 @@ app.put("/api/settings", authenticate, adminOnly, async (req, res) => {
   finally { connection.release(); }
 });
 
-app.put("/api/auth/profile", authenticate, async (req, res) => {
+app.put("/api/auth/profile", authenticate, auditAdminMutation, async (req, res) => {
   const fullName = String(req.body.full_name || "").trim();
   const username = String(req.body.username || "").trim();
   if (!fullName || !username) return res.status(400).json({ message: "Full name and username are required." });
   try {
     await pool.execute("UPDATE users SET full_name=?, username=? WHERE id=?", [fullName, username, req.user.id]);
-    const token = jwt.sign({ id: req.user.id, username, name: fullName, role: req.user.role }, process.env.JWT_SECRET, { expiresIn: "8h" });
-    res.json({ token, user: { id: req.user.id, username, name: fullName, role: req.user.role }, message: "Profile updated." });
+    const token = jwt.sign({ id: req.user.id, username, name: fullName, role: req.user.role, auth_version: req.user.auth_version }, process.env.JWT_SECRET, { expiresIn: "8h" });
+    res.json({ token, user: { id: req.user.id, username, name: fullName, role: req.user.role, permissions: req.user.permissions }, message: "Profile updated." });
   } catch (err) { res.status(err.code === "ER_DUP_ENTRY" ? 409 : 500).json({ message: err.code === "ER_DUP_ENTRY" ? "That username is already in use." : "Could not update profile." }); }
 });
 
-app.put("/api/auth/password", authenticate, async (req, res) => {
+app.put("/api/auth/password", authenticate, auditAdminMutation, async (req, res) => {
   const { current_password: currentPassword, new_password: newPassword } = req.body;
   if (!currentPassword || typeof newPassword !== "string" || newPassword.length < 8) return res.status(400).json({ message: "Enter your current password and a new password of at least 8 characters." });
   try {
@@ -505,7 +599,17 @@ app.put("/api/auth/password", authenticate, async (req, res) => {
   } catch (err) { res.status(500).json({ message: "Could not update password." }); }
 });
 
-app.post("/api/uploads/:kind", authenticate, adminOnly, express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "5mb" }), async (req, res) => {
+app.post(
+  "/api/uploads/:kind",
+  authenticate,
+  (req, res, next) => {
+    if (req.params.kind === "school") return adminOnly(req, res, next);
+    const module = req.params.kind === "student" ? "students" : "teachers";
+    return moduleAccess(module)(req, res, next);
+  },
+  auditAdminMutation,
+  express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "5mb" }),
+  async (req, res) => {
   const signatures = { "image/jpeg": Buffer.from([0xff,0xd8,0xff]), "image/png": Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]), "image/webp": Buffer.from("RIFF") };
   const kind = req.params.kind;
   const type = req.headers["content-type"];
@@ -519,9 +623,10 @@ app.post("/api/uploads/:kind", authenticate, adminOnly, express.raw({ type: ["im
     await fs.promises.writeFile(path.join(uploadDirectory, filename), data, { flag: "wx" });
     res.status(201).json({ url: `/uploads/${filename}` });
   } catch (err) { res.status(500).json({ message: "Could not save the image." }); }
-});
+  },
+);
 
-app.post("/api/fee-structures/:id/apply", authenticate, adminOnly, async (req, res) => {
+app.post("/api/fee-structures/:id/apply", authenticate, adminOnly, auditAdminMutation, async (req, res) => {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -539,48 +644,228 @@ app.post("/api/fee-structures/:id/apply", authenticate, adminOnly, async (req, r
 });
 
 app.get("/api/users", authenticate, adminOnly, async (req, res) => {
-  try { const [rows] = await pool.query("SELECT id, full_name, username, role, is_active, created_at FROM users ORDER BY id"); res.json(rows); }
+  try { const [rows] = await pool.query("SELECT id, full_name, username, role, is_active, created_at FROM users WHERE role IN ('teacher','accountant') ORDER BY id"); res.json(rows); }
   catch (err) { res.status(500).json({ message: "Could not load user accounts." }); }
 });
-app.post("/api/users", authenticate, adminOnly, async (req, res) => {
+app.post("/api/users", authenticate, adminOnly, auditAdminMutation, async (req, res) => {
   const name = String(req.body.full_name || "").trim(), username = String(req.body.username || "").trim(), password = req.body.password;
-  const role = ["admin", "teacher", "accountant"].includes(req.body.role) ? req.body.role : "teacher";
+  const role = ["teacher", "accountant"].includes(req.body.role) ? req.body.role : "teacher";
   if (!name || !username || typeof password !== "string" || password.length < 8) return res.status(400).json({ message: "Name, username and a password of at least 8 characters are required." });
   try { const [result] = await pool.execute("INSERT INTO users (full_name, username, password_hash, role, is_active) VALUES (?, ?, ?, ?, 1)", [name, username, await bcrypt.hash(password, 12), role]); res.status(201).json({ id: result.insertId, message: "User account created." }); }
   catch (err) { res.status(err.code === "ER_DUP_ENTRY" ? 409 : 500).json({ message: err.code === "ER_DUP_ENTRY" ? "That username is already in use." : "Could not create user account." }); }
 });
-app.put("/api/users/:id", authenticate, adminOnly, async (req, res) => {
+app.put("/api/users/:id", authenticate, adminOnly, auditAdminMutation, async (req, res) => {
   const id = Number(req.params.id), name = String(req.body.full_name || "").trim(), username = String(req.body.username || "").trim();
   if (!validId(id) || !name || !username) return res.status(400).json({ message: "Provide a valid user ID, full name and username." });
   if (typeof req.body.password === "string" && req.body.password.length && req.body.password.length < 8) return res.status(400).json({ message: "Password must be at least 8 characters." });
   try {
-    const role = ["admin", "teacher", "accountant"].includes(req.body.role) ? req.body.role : "teacher";
+    const role = ["teacher", "accountant"].includes(req.body.role) ? req.body.role : "teacher";
     const [[current]] = await pool.execute("SELECT role, is_active FROM users WHERE id=?", [id]);
     if (!current) return res.status(404).json({ message: "User account not found." });
-    if (current.role === "admin" && (role !== "admin" || !req.body.is_active)) {
-      const [[count]] = await pool.query("SELECT COUNT(*) AS total FROM users WHERE role='admin' AND is_active=1");
-      if (Number(count.total) <= 1) return res.status(409).json({ message: "The last active administrator cannot be deactivated or demoted." });
-    }
+    if (!["teacher", "accountant"].includes(current.role)) return res.status(403).json({ message: "Administrator accounts can only be managed in Admin Management." });
     await pool.execute("UPDATE users SET full_name=?, username=?, role=?, is_active=? WHERE id=?", [name, username, role, req.body.is_active ? 1 : 0, id]);
     if (typeof req.body.password === "string" && req.body.password.length) {
-      await pool.execute("UPDATE users SET password_hash=? WHERE id=?", [await bcrypt.hash(req.body.password, 12), id]);
+      await pool.execute("UPDATE users SET password_hash=?, auth_version=auth_version+1 WHERE id=?", [await bcrypt.hash(req.body.password, 12), id]);
     }
     res.json({ message: "User account updated." });
   } catch (err) { res.status(err.code === "ER_DUP_ENTRY" ? 409 : 500).json({ message: err.code === "ER_DUP_ENTRY" ? "That username is already in use." : "Could not update user account." }); }
 });
-app.delete("/api/users/:id", authenticate, adminOnly, async (req, res) => {
+app.delete("/api/users/:id", authenticate, adminOnly, auditAdminMutation, async (req, res) => {
   const id = Number(req.params.id);
   if (!validId(id)) return res.status(400).json({ message: "Invalid user ID." });
   if (id === Number(req.user.id)) return res.status(400).json({ message: "You cannot delete your own signed-in account." });
   try {
     const [[target]] = await pool.execute("SELECT role FROM users WHERE id=?", [id]);
     if (!target) return res.status(404).json({ message: "User account not found." });
-    if (target.role === "admin") { const [[count]] = await pool.query("SELECT COUNT(*) AS total FROM users WHERE role='admin' AND is_active=1"); if (Number(count.total) <= 1) return res.status(409).json({ message: "The last active administrator cannot be deleted." }); }
+    if (!["teacher", "accountant"].includes(target.role)) return res.status(403).json({ message: "Administrator accounts cannot be deleted." });
     await pool.execute("DELETE FROM users WHERE id=?", [id]); res.json({ message: "User account deleted." });
   } catch (err) { res.status(500).json({ message: "Could not delete user account." }); }
 });
 
-app.post("/api/fees/:id/invoice", authenticate, adminOnly, async (req, res) => {
+app.get("/api/admin-management", authenticate, adminOnly, async (req, res) => {
+  const search = String(req.query.search || "").trim();
+  const role = String(req.query.role || "").trim();
+  const conditions = ["role IN ('super_admin','admin','assistant_admin')"];
+  const params = [];
+  if (search) {
+    conditions.push("(full_name LIKE ? OR username LIKE ? OR email LIKE ?)");
+    params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+  }
+  if (["super_admin", "admin", "assistant_admin"].includes(role)) {
+    conditions.push("role = ?");
+    params.push(role);
+  }
+  try {
+    const [rows] = await pool.execute(
+      `SELECT id, full_name, username, email, role, is_active, permissions, created_at
+       FROM users WHERE ${conditions.join(" AND ")} ORDER BY role, full_name`,
+      params,
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Could not load administrator accounts:", err.code || err.message);
+    res.status(500).json({ message: "Could not load administrator accounts." });
+  }
+});
+
+app.get("/api/admin-management/activity", authenticate, adminOnly, async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT l.id, l.action, l.details, l.created_at,
+              a.full_name AS actor_name, a.role AS actor_role,
+              t.full_name AS target_name, t.role AS target_role
+       FROM admin_activity_logs l
+       LEFT JOIN users a ON a.id = l.actor_user_id
+       LEFT JOIN users t ON t.id = l.target_user_id
+       ORDER BY l.id DESC`,
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Could not load administrator activity:", err.code || err.message);
+    res.status(500).json({ message: "Could not load administrator activity." });
+  }
+});
+
+app.post("/api/admin-management", authenticate, adminOnly, async (req, res) => {
+  const fullName = String(req.body.full_name || "").trim();
+  const username = String(req.body.username || "").trim();
+  const email = String(req.body.email || "").trim();
+  const password = req.body.password;
+  const role = req.body.role;
+  if (!fullName || !username || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ message: "Enter a full name, username and valid email address." });
+  }
+  if (!["admin", "assistant_admin"].includes(role)) {
+    return res.status(400).json({ message: "Only Admin and Assistant Admin accounts can be created here." });
+  }
+  if (typeof password !== "string" || password.length < 8 || password !== req.body.confirm_password) {
+    return res.status(400).json({ message: "Passwords must match and be at least 8 characters." });
+  }
+  let permissions;
+  try {
+    permissions = sanitizePermissions(role, req.body.permissions);
+  } catch (err) {
+    return res.status(400).json({ message: err.message });
+  }
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [created] = await connection.execute(
+      `INSERT INTO users (full_name, username, email, password_hash, role, permissions, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      [fullName, username, email, await bcrypt.hash(password, 12), role, JSON.stringify(permissions)],
+    );
+    await connection.execute(
+      `INSERT INTO admin_activity_logs (actor_user_id, target_user_id, action, details)
+       VALUES (?, ?, 'created', ?)`,
+      [req.user.id, created.insertId, JSON.stringify({ role })],
+    );
+    await connection.commit();
+    res.status(201).json({ id: created.insertId, message: "Administrator account created." });
+  } catch (err) {
+    await connection.rollback();
+    res.status(err.code === "ER_DUP_ENTRY" ? 409 : 500).json({
+      message: err.code === "ER_DUP_ENTRY" ? "That username or email is already in use." : "Could not create administrator account.",
+    });
+  } finally {
+    connection.release();
+  }
+});
+
+app.put("/api/admin-management/:id", authenticate, adminOnly, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!validId(id)) return res.status(400).json({ message: "Invalid administrator ID." });
+  const fullName = String(req.body.full_name || "").trim();
+  const username = String(req.body.username || "").trim();
+  const email = String(req.body.email || "").trim();
+  const role = req.body.role;
+  if (!fullName || !username || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ message: "Enter a full name, username and valid email address." });
+  }
+  if (!["admin", "assistant_admin"].includes(role)) {
+    return res.status(400).json({ message: "Only Admin and Assistant Admin roles can be assigned." });
+  }
+  if (![true, false, 0, 1].includes(req.body.is_active)) {
+    return res.status(400).json({ message: "Provide a valid account status." });
+  }
+  const isActive = req.body.is_active === true || req.body.is_active === 1;
+  let permissions;
+  try {
+    permissions = sanitizePermissions(role, req.body.permissions);
+  } catch (err) {
+    return res.status(400).json({ message: err.message });
+  }
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[target]] = await connection.execute(
+      "SELECT role FROM users WHERE id = ? FOR UPDATE",
+      [id],
+    );
+    if (!target || !["admin", "assistant_admin"].includes(target.role)) {
+      await connection.rollback();
+      return res.status(404).json({ message: "Subordinate administrator not found." });
+    }
+    await connection.execute(
+      `UPDATE users SET full_name=?, username=?, email=?, role=?, permissions=?, is_active=?,
+       auth_version=auth_version+1
+       WHERE id=?`,
+      [fullName, username, email, role, JSON.stringify(permissions), isActive ? 1 : 0, id],
+    );
+    await connection.execute(
+      `INSERT INTO admin_activity_logs (actor_user_id, target_user_id, action, details)
+       VALUES (?, ?, 'updated', ?)`,
+      [req.user.id, id, JSON.stringify({ role, is_active: isActive })],
+    );
+    await connection.commit();
+    res.json({ message: "Administrator account updated." });
+  } catch (err) {
+    await connection.rollback();
+    res.status(err.code === "ER_DUP_ENTRY" ? 409 : 500).json({
+      message: err.code === "ER_DUP_ENTRY" ? "That username or email is already in use." : "Could not update administrator account.",
+    });
+  } finally {
+    connection.release();
+  }
+});
+
+app.post("/api/admin-management/:id/reset-password", authenticate, adminOnly, async (req, res) => {
+  const id = Number(req.params.id);
+  const password = req.body.password;
+  if (!validId(id) || typeof password !== "string" || password.length < 8 || password !== req.body.confirm_password) {
+    return res.status(400).json({ message: "Passwords must match and be at least 8 characters." });
+  }
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[target]] = await connection.execute(
+      "SELECT role FROM users WHERE id = ? FOR UPDATE",
+      [id],
+    );
+    if (!target || !["admin", "assistant_admin"].includes(target.role)) {
+      await connection.rollback();
+      return res.status(404).json({ message: "Subordinate administrator not found." });
+    }
+    await connection.execute(
+      "UPDATE users SET password_hash=?, auth_version=auth_version+1 WHERE id=?",
+      [await bcrypt.hash(password, 12), id],
+    );
+    await connection.execute(
+      `INSERT INTO admin_activity_logs (actor_user_id, target_user_id, action)
+       VALUES (?, ?, 'password_reset')`,
+      [req.user.id, id],
+    );
+    await connection.commit();
+    res.json({ message: "Administrator password reset successfully." });
+  } catch (err) {
+    await connection.rollback();
+    res.status(500).json({ message: "Could not reset administrator password." });
+  } finally {
+    connection.release();
+  }
+});
+
+app.post("/api/fees/:id/invoice", authenticate, adminOnly, auditAdminMutation, async (req, res) => {
   try {
     const [[fee]] = await pool.execute("SELECT id, due_date FROM fees WHERE id=?", [req.params.id]);
     if (!fee) return res.status(404).json({ message: "Fee record not found." });
@@ -594,7 +879,7 @@ app.post("/api/fees/:id/invoice", authenticate, adminOnly, async (req, res) => {
   } catch (err) { res.status(500).json({ message: "Could not generate invoice." }); }
 });
 
-app.get("/api/report-cards/:studentId", authenticate, async (req, res) => {
+app.get("/api/report-cards/:studentId", authenticate, moduleAccess("reports"), async (req, res) => {
   try {
     const [[student]] = await pool.execute("SELECT s.*, c.name AS class_name FROM students s LEFT JOIN classes c ON c.id=s.class_id WHERE s.id=?", [req.params.studentId]);
     if (!student) return res.status(404).json({ message: "Student not found." });
@@ -613,7 +898,7 @@ app.get("/api/report-cards/:studentId", authenticate, async (req, res) => {
   } catch (err) { res.status(500).json({ message: "Could not generate student report card." }); }
 });
 
-app.get("/api/:module", authenticate, async (req, res, next) => {
+app.get("/api/:module", authenticate, moduleAccess((req) => req.params.module), async (req, res, next) => {
   const config = MODULES[req.params.module];
   if (!config) return next();
   try {
@@ -653,7 +938,7 @@ app.get("/api/:module", authenticate, async (req, res, next) => {
   }
 });
 
-app.post("/api/:module", authenticate, adminOnly, async (req, res, next) => {
+app.post("/api/:module", authenticate, moduleAccess((req) => req.params.module), auditAdminMutation, async (req, res, next) => {
   const config = MODULES[req.params.module];
   if (!config) return next();
   try {
@@ -761,7 +1046,7 @@ app.post("/api/:module", authenticate, adminOnly, async (req, res, next) => {
   }
 });
 
-app.put("/api/:module/:id", authenticate, adminOnly, async (req, res, next) => {
+app.put("/api/:module/:id", authenticate, moduleAccess((req) => req.params.module), auditAdminMutation, async (req, res, next) => {
   const config = MODULES[req.params.module];
   if (!config) return next();
   try {
@@ -846,7 +1131,8 @@ app.put("/api/:module/:id", authenticate, adminOnly, async (req, res, next) => {
 app.delete(
   "/api/:module/:id",
   authenticate,
-  adminOnly,
+  moduleAccess((req) => req.params.module),
+  auditAdminMutation,
   async (req, res, next) => {
     const config = MODULES[req.params.module];
     if (!config) return next();
